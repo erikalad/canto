@@ -1,5 +1,5 @@
 import { detectarTono, volumenDb, hzAMidi, diferenciaOctava, nombreNotaLargo, SeguidorDeVoz, PisoDeRuido } from './afinacion.js';
-import { Entrenador, Puntaje, limpiarNotas } from './guia.js';
+import { Entrenador, Puntaje, limpiarNotas, rangoMelodia, evaluarRango } from './guia.js';
 import { EJERCICIOS, CANCIONES, CATEGORIAS, armarEjercicio, sintetizar, sintetizarVoz, segundaVoz } from './ejercicios.js';
 import { Metronomo } from './metronomo.js';
 
@@ -448,7 +448,7 @@ function actualizarTono() {
     $('#tono').textContent = nombreNotaLargo(perfilVoz.base);
     $('#tonalidad').textContent = 'nota de inicio';
     $('#bajarTono').disabled = perfilVoz.base <= 40; $('#subirTono').disabled = perfilVoz.base >= 69;
-    $('#chipTono').hidden = true; dibujarVersiones();
+    $('#chipTono').hidden = true; $('#chipRango').hidden = true; dibujarVersiones();
     return;
   }
   $('#tono').textContent = textoTono(tono);
@@ -458,6 +458,9 @@ function actualizarTono() {
   $('#chipTono').hidden = !nombre;
   $('#chipTono').textContent = tono === 0 ? `🎼 ${nombre}` : `🎼 ${nombre} · original ${nombreTonalidad(0)}`;
   $('#chipTono').title = 'Tonalidad detectada';
+  const rg = rangoMelodia(analisis?.notas);
+  $('#chipRango').hidden = !rg;
+  if (rg) $('#chipRango').textContent = `🎯 Rango ${conOctava(rg.grave + tono)} a ${conOctava(rg.aguda + tono)}`;
   dibujarVersiones();
 }
 let cambiandoTono = false;
@@ -488,6 +491,100 @@ async function cambiarTono(n) {
   cambiandoTono = false;
   rangoNotas(); actualizarTono();
 }
+// ---------- Rango de la canción: solo corre si lo pedís ----------
+const conOctava = (m) => `${nombreNotaLargo(m)}${Math.floor(Math.round(m) / 12) - 1}`;
+function distancia(n) {
+  const o = Math.floor(n / 12), r = n % 12;
+  const partes = [];
+  if (o) partes.push(`${o} ${o === 1 ? 'octava' : 'octavas'}`);
+  if (r) partes.push(`${r} ${r === 1 ? 'medio tono' : 'medios tonos'}`);
+  return partes.join(' y ') || 'una sola nota';
+}
+let probandoRango = false, sugerenciaRango = 0;
+function abrirRango() {
+  const rg = rangoMelodia(analisis?.notas);
+  if (!rg) return;
+  if (sonando) pausar();
+  const g = rg.grave + tono, a = rg.aguda + tono;
+  $('#rGrave').textContent = conOctava(g); $('#rAguda').textContent = conOctava(a);
+  $('#rGrave').className = $('#rAguda').className = '';
+  $('#rAncho').textContent = `La melodía abarca ${distancia(a - g)}${tono ? ` (con el tono que elegiste, ${textoTono(tono).toLowerCase()})` : ''}.`;
+  $('#rPaso').textContent = 'Te hago cantar las dos puntas para ver si llegás. Primero escuchás la nota y después la sostenés 3 segundos.';
+  $('#rEnVivo').hidden = $('#rBarraTiempo').hidden = true;
+  $('#rEmpezar').hidden = false; $('#rEmpezar').textContent = 'Probar si llego'; $('#rEmpezar').className = 'boton primario';
+  $('#rAplicar').hidden = true;
+  $('#rango').hidden = false;
+}
+async function tocarNota(m, seg = 1.6) {
+  const b = await sintetizarVoz([[0.05, seg, m]], seg + 0.2, ctx.sampleRate, 'guia');
+  const f = ctx.createBufferSource(); f.buffer = b;
+  const gn = ctx.createGain(); gn.gain.value = 0.9; f.connect(gn).connect(ctx.destination); f.start();
+  await esperar((seg + 0.25) * 1000);
+}
+async function probarPunta(objetivo, cual) {
+  $('#rObjetivo').textContent = conOctava(objetivo); $('#rCantas').textContent = '–'; $('#rCantas').className = '';
+  $('#rEnVivo').hidden = false; $('#rBarraTiempo').hidden = true;
+  $('#rPaso').textContent = `🎧 Escuchá la nota ${cual === 'grave' ? 'más grave' : 'más aguda'}…`;
+  await tocarNota(objetivo);
+  $('#rPaso').textContent = '🎤 Ahora cantala y sostenela';
+  $('#rBarraTiempo').hidden = false;
+  const muestras = [], dur = 3.2, t0 = performance.now();
+  await medir(dur, (v) => {
+    $('#rTiempo').style.width = `${limitar((performance.now() - t0) / (dur * 10), 0, 100)}%`;
+    if (!v.canta || v.midi == null || v.claridad < 0.5) return;
+    muestras.push(v.midi);
+    $('#rCantas').textContent = conOctava(v.midi);
+    $('#rCantas').className = Math.abs(v.midi - objetivo) <= 0.75 ? 'bien' : '';
+  });
+  return { objetivo, muestras };
+}
+async function probarRango() {
+  if (probandoRango) return;
+  const rg = rangoMelodia(analisis?.notas);
+  if (!rg) return;
+  asegurarAudio();
+  if (ctx.state === 'suspended') await ctx.resume();
+  if (!analizador && !(await abrirMicrofono())) { $('#rPaso').textContent = 'Necesito permiso para usar el micrófono.'; return; }
+  probandoRango = true;
+  $('#rEmpezar').hidden = true; $('#rAplicar').hidden = true;
+  // si tu voz natural está una octava más abajo o más arriba que la canción, se prueba en tu octava
+  const centro = (rg.grave + rg.aguda) / 2 + tono;
+  const octava = perfilVoz?.base ? 12 * Math.round((perfilVoz.base + 3 - centro) / 12) : 0;
+  const g = rg.grave + tono + octava, a = rg.aguda + tono + octava;
+  $('#rGrave').textContent = conOctava(g); $('#rAguda').textContent = conOctava(a);
+  const pg = await probarPunta(g, 'grave');
+  await esperar(500);
+  const pa = await probarPunta(a, 'aguda');
+  probandoRango = false;
+  const r = evaluarRango(pg, pa);
+  $('#rEnVivo').hidden = $('#rBarraTiempo').hidden = true;
+  $('#rGrave').className = r.grave.llego ? 'ok' : 'no';
+  $('#rAguda').className = r.aguda.llego ? 'ok' : 'no';
+  const cuanto = (n) => `${Math.abs(n)} ${Math.abs(n) === 1 ? 'medio tono' : 'medios tonos'}`;
+  const nuevo = limitar(tono + r.semitonos, -7, 7);
+  sugerenciaRango = nuevo;
+  const textos = {
+    sinOir: 'No te escuché bien en alguna de las dos notas. Acercate al micrófono y probá de nuevo.',
+    todo: '¡Llegás a las dos puntas! La canción te queda bien en este tono.',
+    bajar: `La nota más aguda te cuesta (te faltó ${cuanto(Math.max(1, Math.ceil(r.aguda.falta - 0.25)))}). Te conviene bajar la canción ${cuanto(r.semitonos)}.`,
+    subir: `La nota más grave te cuesta (te faltó ${cuanto(Math.max(1, Math.ceil(r.grave.falta - 0.25)))}). Te conviene subir la canción ${cuanto(r.semitonos)}.`,
+    ancha: r.semitonos === 0
+      ? 'La canción es un poco más amplia que tu voz de hoy: te cuestan las dos puntas. Este tono es el más parejo; podés probar con la voz guía en "Siempre".'
+      : `La canción es un poco más amplia que tu voz de hoy. Lo más parejo es ${r.semitonos < 0 ? 'bajarla' : 'subirla'} ${cuanto(r.semitonos)}.`,
+  };
+  $('#rPaso').textContent = textos[r.caso];
+  if (r.semitonos !== 0 && nuevo !== tono) {
+    $('#rAplicar').hidden = false;
+    $('#rAplicar').textContent = `${r.semitonos < 0 ? 'Bajar' : 'Subir'} ${cuanto(nuevo - tono)}`;
+  }
+  $('#rEmpezar').hidden = false; $('#rEmpezar').textContent = 'Probar otra vez';
+  $('#rEmpezar').className = $('#rAplicar').hidden ? 'boton primario' : 'boton fantasma';
+}
+$('#chipRango').onclick = abrirRango;
+$('#rEmpezar').onclick = probarRango;
+$('#rCerrar').onclick = () => { if (!probandoRango) $('#rango').hidden = true; };
+$('#rAplicar').onclick = async () => { $('#rango').hidden = true; await cambiarTono(sugerenciaRango); };
+
 $('#bajarTono').onclick = () => cambiarTono(tono - 1);
 $('#subirTono').onclick = () => cambiarTono(tono + 1);
 
@@ -852,16 +949,15 @@ function notaCerca(t) {
 // ================================================================ dibujo (estilo karaoke)
 const lienzo = $('#lienzo'), g = lienzo.getContext('2d');
 let lo = 55, hi = 75;
-// Alto fijo para toda la canción: una fila por medio tono, nada de zoom.
+// Alto fijo para toda la canción: una fila por medio tono, solo el rango de la melodía (más un margen).
 function rangoNotas() {
-  const todas = (analisis?.notas || []).map((n) => n[2] + tono);
   const segunda = cancion?.ejercicio ? analisis.notas2 : (modoSegunda !== 'no' ? notasSegunda : null);
-  if (segunda) for (const n of segunda) todas.push(n[2] + (cancion?.ejercicio ? tono : 0));
-  if (!todas.length) { lo = Math.round(analisis.rango[0] + tono - 3); hi = Math.round(analisis.rango[1] + tono + 3); return; }
-  todas.sort((x, y) => x - y);
-  const p = (q) => todas[Math.floor(q * (todas.length - 1))];
-  lo = Math.floor(p(0.01)) - 2; hi = Math.ceil(p(0.99)) + 2;
-  if (hi - lo < 12) { const c = Math.round((hi + lo) / 2); lo = c - 6; hi = c + 6; }
+  const desplazar2 = cancion?.ejercicio ? tono : 0;
+  const todas = [...(analisis?.notas || []).map(([a, b, m]) => [a, b, m + tono]), ...(segunda || []).map(([a, b, m]) => [a, b, m + desplazar2])];
+  const r = rangoMelodia(todas, 0.015);
+  if (!r) { lo = Math.round(analisis.rango[0] + tono - 2); hi = Math.round(analisis.rango[1] + tono + 2); return; }
+  lo = r.grave - 1; hi = r.aguda + 1;
+  if (hi - lo < 11) { const c = Math.round((hi + lo) / 2); lo = c - 5; hi = c + 6; }
 }
 function redondeado(x, y, w, h, r) {
   r = Math.min(r, h / 2, w / 2);
@@ -884,14 +980,14 @@ function dibujar() {
   dibujarLetra();
 
   const t = tiempoCancion();
-  const TECLADO = 70;                                   // teclado de piano a la izquierda
-  const xAhora = TECLADO + (W - TECLADO) * 0.26, pxSeg = (W - xAhora) / 6;   // velocidad constante
+  const TECLADO = 84;                                   // teclado de piano a la izquierda
+  const xAhora = TECLADO + (W - TECLADO) * 0.24, pxSeg = (W - xAhora) / 4.5;   // velocidad constante, notas anchas
   const xDe = (s) => xAhora + (s - t) * pxSeg;
-  const arriba = 64, abajo = 62;   // abajo queda lugar para el cartel de "Te escucho"
+  const arriba = 58, abajo = 56;   // abajo queda lugar para el cartel de "Te escucho"
   const filas = hi - lo + 1;
   const fila = (H - arriba - abajo) / filas;            // cada medio tono, siempre la misma altura
   const yDe = (m) => H - abajo - (limitar(m, lo - 0.5, hi + 0.5) - lo + 0.5) * fila;
-  const alto = Math.max(8, fila * 0.84);
+  const alto = Math.max(10, fila * 0.86);
   const actual = puntaje.notas.find((n) => n.a - 0.05 <= t && t < n.b);
   const objetivoAhora = actual ? actual.m + tono : null;
 
@@ -939,8 +1035,8 @@ function dibujar() {
     if (sig && x1 < W + 10 && sig.a - n.b < 0.9) {
       const xs = xDe(sig.a), y0 = yDe(n.m + tono), y1 = yDe(sig.m + tono);
       if (xs > TECLADO) {
-        g.strokeStyle = sig.m > n.m ? 'rgba(62,230,160,.55)' : sig.m < n.m ? 'rgba(255,176,84,.55)' : 'rgba(255,255,255,.25)';
-        g.lineWidth = 2; g.setLineDash(sig.m === n.m ? [3, 4] : []);
+        g.strokeStyle = sig.m > n.m ? 'rgba(62,230,160,.85)' : sig.m < n.m ? 'rgba(255,176,84,.85)' : 'rgba(255,255,255,.4)';
+        g.lineWidth = 3.5; g.setLineDash(sig.m === n.m ? [4, 5] : []);
         g.beginPath(); g.moveTo(x1 - 4, y0);
         const xm = (x1 + xs) / 2;
         g.bezierCurveTo(xm, y0, xm, y1, xs + 4, y1); g.stroke(); g.setLineDash([]);
@@ -972,17 +1068,23 @@ function dibujar() {
     const prev = ns[k - 1];
     const flecha = prev && n.a - prev.b < 1.5 ? (n.m > prev.m ? '↑' : n.m < prev.m ? '↓' : '') : '';
     const texto = `${flecha}${flecha ? ' ' : ''}${nombreNotaLargo(n.m + tono)}`;
-    g.font = `700 ${Math.round(limitar(alto * 0.55, 10, 15))}px Inter, system-ui, sans-serif`;
+    const fuente = Math.round(limitar(alto * 0.62, 13, 19));
+    g.font = `800 ${fuente}px Inter, system-ui, sans-serif`;
     g.textBaseline = 'middle';
     const anchoTexto = g.measureText(texto).width;
-    if (w > anchoTexto + 16 && alto >= 12) {
+    const colorFlecha = flecha === '↑' ? '#3ee6a0' : flecha === '↓' ? '#ffb054' : 'rgba(255,255,255,.9)';
+    if (w > anchoTexto + 14) {                         // entra adentro de la barra
       g.textAlign = 'left';
-      g.fillStyle = activa ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.62)';
-      g.fillText(texto, x0 + 8, y + alto / 2 + 1);
-    } else if (flecha) {                               // nota cortita: solo la flecha arriba
+      if (flecha) { g.fillStyle = colorFlecha; g.fillText(flecha, x0 + 8, y + alto / 2 + 1); }
+      g.fillStyle = activa ? '#fff' : 'rgba(255,255,255,.8)';
+      g.fillText(nombreNotaLargo(n.m + tono), x0 + 8 + (flecha ? g.measureText(flecha + ' ').width : 0), y + alto / 2 + 1);
+    } else {                                           // nota cortita: el nombre arriba, en un cartelito
+      const tx = x0 + w / 2, ty = y - fuente * 0.75 - 3;
+      g.fillStyle = 'rgba(12,8,26,.78)';
+      redondeado(tx - anchoTexto / 2 - 6, ty - fuente * 0.65, anchoTexto + 12, fuente * 1.3, 6); g.fill();
       g.textAlign = 'center';
-      g.fillStyle = n.m > prev.m ? 'rgba(62,230,160,.85)' : 'rgba(255,176,84,.85)';
-      g.fillText(flecha, x0 + w / 2, y - 9);
+      g.fillStyle = flecha ? colorFlecha : 'rgba(255,255,255,.85)';
+      g.fillText(texto, tx, ty + 1);
     }
   }
 
@@ -1036,9 +1138,9 @@ function dibujar() {
     if (cantada === m) color = '#49e3ff';
     g.fillStyle = color;
     g.fillRect(4, y + 0.5, negra && color === '#211a35' ? TECLADO * 0.6 : TECLADO - 8, fila - 1);   // la tecla marcada se ve entera, con su nombre
-    if ((!negra || color !== '#211a35') && fila >= 11) {
-      g.fillStyle = color === '#efeaf9' ? '#3a2d5c' : '#1b0d16';
-      g.font = `700 ${Math.round(limitar(fila * 0.55, 9, 13))}px Inter, system-ui, sans-serif`;
+    if ((!negra || color !== '#211a35') && fila >= 8) {
+      g.fillStyle = color === '#efeaf9' ? '#2a1f47' : '#1b0d16';
+      g.font = `800 ${Math.round(limitar(fila * 0.62, 10, 17))}px Inter, system-ui, sans-serif`;
       g.textAlign = 'right'; g.textBaseline = 'middle';
       g.fillText(pc === 0 ? `Do${octava(m)}` : nombreNotaLargo(m), TECLADO - 10, y + fila / 2 + 0.5);
     }

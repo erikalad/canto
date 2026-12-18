@@ -93,7 +93,7 @@ body {
 .chip.ok b { color: var(--verde); } .chip.mal b { color: var(--rojo); } .chip.racha b { color: var(--oro); }
 
 .escena { position: relative; overflow: hidden; padding: 0; }
-#lienzo { display: block; width: 100%; height: 480px; }
+#lienzo { display: block; width: 100%; height: 560px; }
 .aviso { position: absolute; top: 16px; left: 20px; padding: 8px 16px; border-radius: 999px; font-weight: 700; font-size: 15px; background: rgba(0, 0, 0, .35); border: 1px solid var(--vidrio-borde); opacity: 0; transform: translateY(-6px); transition: opacity .25s, transform .25s, color .25s; }
 .aviso.visible { opacity: 1; transform: none; }
 .aviso.bien { color: var(--verde); } .aviso.mal { color: var(--naranja); }
@@ -261,3 +261,20 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: none; b
 .titulo-grupo .ayuda { font-weight: 500; }
 .cancion-ej .portada { background: linear-gradient(135deg, #1e3a8a, #7c3aed 55%, #db2777); }
 #listaEjercicios .grilla { margin-bottom: 8px; }
+
+/* rango de la canción */
+.chip-rango { cursor: pointer; margin-left: 8px; color: #ffd7ea; background: rgba(255, 77, 157, .14); border-color: rgba(255, 77, 157, .4); font-family: inherit; }
+.chip-rango:hover { background: rgba(255, 77, 157, .26); }
+.rango { max-width: 460px; }
+.rango .puntas { display: flex; align-items: center; gap: 18px; }
+.rango .puntas div, .rango .en-vivo div { display: grid; justify-items: center; gap: 2px; }
+.rango .puntas span, .rango .en-vivo span { font-size: 13px; color: var(--tenue); font-weight: 600; }
+.rango .puntas b { font-size: 34px; font-weight: 800; color: #fff; }
+.rango .puntas b.ok { color: var(--verde); } .rango .puntas b.no { color: var(--naranja); }
+.rango .flecha-rango { font-size: 26px; color: var(--tenue); }
+.rango .en-vivo { display: flex; gap: 34px; }
+.rango .en-vivo b { font-size: 40px; font-weight: 800; color: #ff7ab6; }
+.rango .en-vivo b#rCantas { color: var(--cian); }
+.rango .en-vivo b#rCantas.bien { color: var(--verde); text-shadow: 0 0 18px rgba(62, 230, 160, .6); }
+.medidor-tiempo { width: 100%; height: 8px; border-radius: 99px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.medidor-tiempo div { height: 100%; width: 0; background: linear-gradient(90deg, #ff4d9d, #ffb054); }

@@ -139,7 +139,7 @@
     <button id="cerrar" class="boton fantasma" title="Volver a tus canciones">←</button>
     <div class="info-cancion">
       <strong id="titulo"></strong>
-      <span class="sub-cancion"><span id="artista" class="tenue"></span><span id="chipTono" class="chip-tono" hidden></span></span>
+      <span class="sub-cancion"><span id="artista" class="tenue"></span><span id="chipTono" class="chip-tono" hidden></span><button id="chipRango" class="chip-tono chip-rango" title="Ver el rango de la canción y probar si llegás" hidden>🎯 Rango</button></span>
     </div>
     <div class="marcador">
       <div class="anillo" title="Notas acertadas">
@@ -285,6 +285,30 @@
       <div class="acciones">
         <button id="empezarCalib" class="boton primario">Empezar</button>
         <button id="saltarCalib" class="boton fantasma">Saltar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- rango de la canción (solo si lo pedís) -->
+  <div id="rango" class="modal" hidden>
+    <div class="tarjeta-resultado vidrio calibrar rango">
+      <h3>Rango de la canción</h3>
+      <div class="puntas">
+        <div><span>Más grave</span><b id="rGrave">–</b></div>
+        <div class="flecha-rango">→</div>
+        <div><span>Más aguda</span><b id="rAguda">–</b></div>
+      </div>
+      <p id="rAncho" class="tenue"></p>
+      <p id="rPaso" class="frase-chica">Te hago cantar las dos puntas para ver si llegás. Primero escuchás la nota y después la sostenés 3 segundos.</p>
+      <div id="rEnVivo" class="en-vivo" hidden>
+        <div><span>Tenés que cantar</span><b id="rObjetivo">–</b></div>
+        <div><span>Estás cantando</span><b id="rCantas">–</b></div>
+      </div>
+      <div class="medidor-tiempo" id="rBarraTiempo" hidden><div id="rTiempo"></div></div>
+      <div class="acciones">
+        <button id="rEmpezar" class="boton primario">Probar si llego</button>
+        <button id="rAplicar" class="boton primario" hidden></button>
+        <button id="rCerrar" class="boton fantasma">Cerrar</button>
       </div>
     </div>
   </div>

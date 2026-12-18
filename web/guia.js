@@ -303,6 +303,16 @@ export class Puntaje {
 // Entra y sale como [[inicio, fin, midi]] con alturas exactas en medios tonos.
 export function limpiarNotas(notas, { corta = 0.16, hueco = 0.15, repetida = 0.08 } = {}) {
   let ns = notas.map(([a, b, m]) => [a, b, Math.round(m)]).filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
+  // una nota que salta una octava respecto de las de alrededor casi siempre es un error de detección
+  ns = ns.map((n, i) => {
+    const cerca = ns.filter((o, j) => j !== i && Math.abs(o[0] - n[0]) < 4).map((o) => o[2]).sort((x, y) => x - y);
+    if (cerca.length < 3) return n;
+    const med = cerca[Math.floor(cerca.length / 2)];
+    let m = n[2];
+    while (m - med >= 10) m -= 12;
+    while (med - m >= 10) m += 12;
+    return [n[0], n[1], m];
+  });
   const unirIguales = () => {
     const r = [];
     for (const n of ns) {
@@ -339,4 +349,36 @@ export function limpiarNotas(notas, { corta = 0.16, hueco = 0.15, repetida = 0.0
     if (!cambio) break;
   }
   return ns;
+}
+
+// Nota más grave y más aguda de la melodía, sin contar notas sueltas rarísimas (cuenta el tiempo de cada nota).
+export function rangoMelodia(notas, borde = 0.02) {
+  const ns = (notas || []).filter(([a, b]) => b > a).map(([a, b, m]) => [Math.round(m), b - a]).sort((x, y) => x[0] - y[0]);
+  if (!ns.length) return null;
+  const total = ns.reduce((s, n) => s + n[1], 0);
+  const cuantil = (q) => { let acc = 0; for (const [m, d] of ns) { acc += d; if (acc >= q * total) return m; } return ns[ns.length - 1][0]; };
+  return { grave: cuantil(borde), aguda: cuantil(1 - borde) };
+}
+
+// Mira cómo te fue en la prueba de rango y dice cuántos medios tonos mover la canción.
+// grave/aguda: { objetivo, muestras: [midi…] } con lo que cantaste mientras intentabas cada nota.
+export function evaluarRango(grave, aguda, tol = 0.75, minimo = 12) {
+  const medir = (p, cual) => {
+    const ok = p.muestras.filter((m) => Math.abs(m - p.objetivo) <= tol).length;
+    if (p.muestras.length < 8) return { llego: false, oido: false, falta: null };
+    if (ok >= minimo) return { llego: true, oido: true, falta: 0 };
+    const ord = [...p.muestras].sort((x, y) => x - y);
+    const mejor = cual === 'grave' ? ord[Math.floor(ord.length * 0.1)] : ord[Math.floor(ord.length * 0.9)];
+    const falta = cual === 'grave' ? mejor - p.objetivo : p.objetivo - mejor;
+    return { llego: falta <= tol, oido: true, falta: Math.max(0, falta), mejor };
+  };
+  const g = medir(grave, 'grave'), a = medir(aguda, 'aguda');
+  let semitonos = 0, caso;
+  if (!g.oido || !a.oido) caso = 'sinOir';
+  else if (g.llego && a.llego) caso = 'todo';
+  else if (!a.llego && g.llego) { semitonos = -Math.ceil(a.falta - 0.25); caso = 'bajar'; }
+  else if (!g.llego && a.llego) { semitonos = Math.ceil(g.falta - 0.25); caso = 'subir'; }
+  else { semitonos = Math.round((g.falta - a.falta) / 2); caso = 'ancha'; }
+  semitonos = Math.max(-7, Math.min(7, semitonos));
+  return { grave: g, aguda: a, semitonos, caso };
 }
