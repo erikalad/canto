@@ -4,11 +4,16 @@ Karaoke que te acompaña: pegás un link de YouTube, Canto le saca la voz a la c
 
 ## Qué hace
 
+![Pantalla de canto](docs/pantalla.png)
+
 - **Link de YouTube → karaoke.** Baja el audio, separa la voz de la música (con Demucs, un programa de inteligencia artificial que corre en tu compu) y guarda las dos pistas.
 - **Te escucha por el micrófono.** Compara la nota que cantás con la del artista, 30 veces por segundo. Si cantás una octava más abajo o más arriba (por ejemplo, un hombre cantando una canción de mujer), cuenta como bien.
 - **Voz guía automática.** Si desafinás, si te callás cuando va la voz o si entrás siempre antes o después del tiempo, sube la voz original en medio segundo. Cuando volvés a ir bien, espera un momento y la baja despacio (unos 6 segundos).
 - **Cambiar la tonalidad.** Botones de − y + medio tono para toda la canción (música y voz guía juntas). Si nota que las notas altas te cuestan, te sugiere bajar.
-- **Te muestra cómo vas.** Las notas del artista pasan como líneas rosas y tu voz como puntitos: verdes si estás en la nota, naranjas si no.
+- **Notas como en los juegos de karaoke** (al estilo SingStar o UltraStar): la melodía pasa como barras de derecha a izquierda, tu voz es una estela celeste, y la parte de cada nota que acertás se pinta. Cada nota queda como perfecta, bien o fallada.
+- **Puntaje en vivo:** % de notas acertadas, cuántas acertaste y fallaste, y tu racha. Al final, un resumen con estrellas.
+- **Letra karaoke** abajo, que se va pintando al ritmo de la voz. Sale de [LRCLIB](https://lrclib.net), una base libre de letras sincronizadas, y se acomoda sola si el video tiene una intro más larga. Si una canción no está, se canta igual sin letra y en Ajustes podés buscarla con otro nombre o correrla unos segundos.
+- **Tonalidad:** detecta la tonalidad original (por ejemplo, *La menor*), te dice en cuál queda cada versión que probás y guarda tu mejor % en cada una.
 - También podés **subir un archivo de audio** (mp3, m4a, etc.) si YouTube no deja bajar alguna canción.
 
 ## Cómo abrirla
@@ -19,7 +24,9 @@ Necesitás **Python 3.12** (una sola vez): bajalo de https://www.python.org/down
 - **Windows:** doble clic en `iniciar.bat`.
 - **Linux:** `bash iniciar.sh`
 
-La primera vez instala todo lo necesario (tarda entre 5 y 10 minutos y baja cerca de 1 GB). Después abre en segundos. Se abre sola en el navegador en http://localhost:8765 . Para cerrarla, cerrá la ventana negra.
+La primera vez instala todo lo necesario y crea el ícono **Canto** en el Escritorio (y en Aplicaciones o en el menú Inicio). Desde ahí, con doble clic se abre como una app, sin la ventana negra: el programa corre por dentro y se apaga solo un par de minutos después de cerrar la ventana.
+
+La primera vez instala (tarda entre 5 y 10 minutos y baja cerca de 1 GB). Después abre en segundos. Se abre sola en el navegador en http://localhost:8765 . Para cerrarla, cerrá la ventana negra.
 
 La primera canción tarda un poco más porque baja el programa que separa la voz (unos 80 MB). Separar una canción de 4 minutos lleva entre 1 y 5 minutos según la compu.
 

@@ -5,98 +5,165 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Canto</title>
 <link rel="stylesheet" href="estilos.css">
+<link rel="icon" href="icono.png">
 </head>
 <body>
-<header>
-  <h1>🎤 Canto</h1>
-  <p class="sub">Cantá tranquila: si te perdés, la voz original aparece y te acompaña.</p>
-</header>
+<div class="fondo" aria-hidden="true"><i></i><i></i><i></i></div>
 
-<main>
-  <section id="agregar" class="tarjeta">
-    <form id="formLink">
-      <input id="link" type="url" placeholder="Pegá acá el link de YouTube" autocomplete="off" required>
-      <button type="submit" class="primario">Preparar canción</button>
+<!-- ============================== INICIO -->
+<section id="inicio">
+  <header class="hero">
+    <h1 class="logo">Canto</h1>
+    <p class="lema">Pegá una canción de YouTube y cantá. Si te perdés, la voz original aparece y te acompaña.</p>
+    <form id="formLink" class="buscador vidrio">
+      <span class="icono">♪</span>
+      <input id="link" type="url" placeholder="Pegá el link de YouTube" autocomplete="off" required>
+      <button type="submit" class="boton primario">Preparar</button>
     </form>
-    <div class="alternativa">
-      o <label class="enlace">subí un archivo de audio<input id="archivo" type="file" accept="audio/*,video/*" hidden></label>
+    <p class="alternativa">o <label class="enlace">subí un archivo de audio<input id="archivo" type="file" accept="audio/*,video/*" hidden></label></p>
+    <p id="avisoAgregar" class="error" hidden></p>
+  </header>
+
+  <h2 class="titulo-seccion">Tus canciones</h2>
+  <div id="lista" class="grilla"></div>
+  <p id="vacia" class="tenue centro">Todavía no hay canciones. Pegá un link arriba para empezar.</p>
+</section>
+
+<!-- ============================== ESCENARIO -->
+<section id="escenario" hidden>
+  <div class="barra-sup">
+    <button id="cerrar" class="boton fantasma" title="Volver a tus canciones">←</button>
+    <div class="info-cancion">
+      <strong id="titulo"></strong>
+      <span class="sub-cancion"><span id="artista" class="tenue"></span><span id="chipTono" class="chip-tono" hidden></span></span>
     </div>
-    <p id="avisoAgregar" class="aviso" hidden></p>
-  </section>
-
-  <section id="biblioteca" class="tarjeta">
-    <h2>Tus canciones</h2>
-    <ul id="lista"></ul>
-    <p id="vacia" class="tenue">Todavía no hay canciones. Pegá un link arriba para empezar.</p>
-  </section>
-
-  <section id="escenario" class="tarjeta" hidden>
-    <div class="cabecera">
-      <h2 id="titulo"></h2>
-      <button id="cerrar" class="chico">← Volver</button>
-    </div>
-
-    <div id="mensaje" class="mensaje">Tocá ▶ para empezar</div>
-    <div id="sugerencia" class="sugerencia" hidden>
-      <span id="textoSugerencia"></span>
-      <button id="aceptarSugerencia" class="primario chico"></button>
-      <button id="rechazarSugerencia" class="chico">No, gracias</button>
-    </div>
-
-    <canvas id="lienzo" width="1100" height="300"></canvas>
-
-    <div class="transporte">
-      <button id="play" class="redondo" title="Reproducir o pausar">▶</button>
-      <button id="atras" class="chico" title="Volver 10 segundos">⟲ 10 s</button>
-      <span id="tiempo">0:00</span>
-      <input id="barra" type="range" min="0" max="1000" value="0">
-      <span id="total">0:00</span>
-    </div>
-
-    <div class="controles">
-      <div class="grupo">
-        <h3>Tonalidad</h3>
-        <div class="fila">
-          <button id="bajarTono" class="chico">− medio tono</button>
-          <strong id="tono">Original</strong>
-          <button id="subirTono" class="chico">+ medio tono</button>
-        </div>
-        <button id="tonoOriginal" class="enlace-boton" hidden>Volver al original</button>
+    <div class="marcador">
+      <div class="anillo" title="Notas acertadas">
+        <svg viewBox="0 0 64 64"><circle class="pista" cx="32" cy="32" r="27"/><circle id="arco" class="arco" cx="32" cy="32" r="27"/></svg>
+        <span id="porcentaje">–</span>
       </div>
+      <div class="conteos">
+        <span class="chip ok" title="Notas acertadas">✓ <b id="cOk">0</b></span>
+        <span class="chip mal" title="Notas falladas">✗ <b id="cMal">0</b></span>
+        <span class="chip racha" title="Notas seguidas acertadas">🔥 <b id="cRacha">0</b></span>
+      </div>
+    </div>
+  </div>
 
-      <div class="grupo">
-        <h3>Voz guía</h3>
+  <div class="escena vidrio">
+    <canvas id="lienzo"></canvas>
+    <div id="aviso" class="aviso"></div>
+    <div id="pildoraGuia" class="pildora-guia" hidden>🎧 Te acompaño con la voz original</div>
+    <div class="letra" id="letra">
+      <p id="lineaActual" class="linea-actual"></p>
+      <p id="lineaSiguiente" class="linea-siguiente"></p>
+    </div>
+    <div id="cargando" class="cargando" hidden><div class="ruedita"></div><span id="textoCargando"></span></div>
+  </div>
+
+  <div id="sugerencia" class="sugerencia vidrio" hidden>
+    <span id="textoSugerencia"></span>
+    <button id="aceptarSugerencia" class="boton primario chico"></button>
+    <button id="rechazarSugerencia" class="boton fantasma chico">No, gracias</button>
+  </div>
+
+  <div class="controles vidrio">
+    <div class="progreso-fila">
+      <span id="tiempo" class="tiempo">0:00</span>
+      <input id="barra" class="barra" type="range" min="0" max="1000" value="0">
+      <span id="total" class="tiempo">0:00</span>
+    </div>
+    <div class="botones-fila">
+      <button id="atras" class="boton fantasma redondo-chico" title="Volver 10 segundos">↺</button>
+      <button id="play" class="boton play" title="Reproducir o pausar (barra espaciadora)">▶</button>
+      <div class="grupo-control">
+        <span class="etiqueta">Tono</span>
+        <div class="paso">
+          <button id="bajarTono" class="boton fantasma chico" title="Bajar medio tono">−</button>
+          <strong id="tono">Original</strong>
+          <button id="subirTono" class="boton fantasma chico" title="Subir medio tono">+</button>
+        </div>
+        <span id="tonalidad" class="tonalidad"></span>
+      </div>
+      <div class="grupo-control">
+        <span class="etiqueta">Voz guía</span>
         <div class="segmentado" id="modoGuia">
-          <button data-v="auto" class="activo">Automática</button>
+          <button data-v="auto" class="activo">Auto</button>
           <button data-v="siempre">Siempre</button>
           <button data-v="nunca">Nunca</button>
         </div>
         <div class="medidor"><div id="nivelGuia"></div></div>
-        <label>Volumen máximo de la guía <input id="maxGuia" type="range" min="0" max="100" value="80"></label>
       </div>
+      <button id="abrirAjustes" class="boton fantasma" title="Ajustes">⚙ Ajustes</button>
+    </div>
+    <div id="versiones" class="versiones" hidden>
+      <span class="etiqueta">Versiones que probaste</span>
+      <div id="listaVersiones" class="lista-versiones"></div>
+    </div>
+  </div>
 
-      <div class="grupo">
-        <h3>Ajustes</h3>
-        <div class="segmentado" id="salida">
-          <button data-v="auriculares" class="activo">Con auriculares</button>
-          <button data-v="parlantes">Con parlantes</button>
-        </div>
-        <div class="segmentado" id="exigencia">
-          <button data-v="facil">Fácil</button>
-          <button data-v="normal" class="activo">Normal</button>
-          <button data-v="exigente">Exigente</button>
-        </div>
-        <label>Volumen de la música <input id="volMusica" type="range" min="0" max="100" value="85"></label>
-        <label>Sensibilidad del micrófono <input id="sensibilidad" type="range" min="0" max="100" value="55"></label>
-        <div class="medidor mic"><div id="nivelMic"></div><span id="umbralMic"></span></div>
+  <!-- panel de ajustes -->
+  <aside id="panel" class="panel vidrio" hidden>
+    <div class="panel-cab"><h3>Ajustes</h3><button id="cerrarAjustes" class="boton fantasma chico">✕</button></div>
+
+    <div class="ajuste">
+      <span class="etiqueta">Cómo escuchás</span>
+      <div class="segmentado" id="salida">
+        <button data-v="auriculares" class="activo">Auriculares</button>
+        <button data-v="parlantes">Parlantes</button>
       </div>
     </div>
+    <div class="ajuste">
+      <span class="etiqueta">Exigencia</span>
+      <div class="segmentado" id="exigencia">
+        <button data-v="facil">Fácil</button>
+        <button data-v="normal" class="activo">Normal</button>
+        <button data-v="exigente">Exigente</button>
+      </div>
+    </div>
+    <label class="ajuste"><span class="etiqueta">Volumen de la música</span><input id="volMusica" type="range" min="0" max="100" value="85"></label>
+    <label class="ajuste"><span class="etiqueta">Volumen máximo de la voz guía</span><input id="maxGuia" type="range" min="0" max="100" value="80"></label>
+    <label class="ajuste"><span class="etiqueta">Sensibilidad del micrófono</span><input id="sensibilidad" type="range" min="0" max="100" value="55"></label>
+    <div class="medidor mic"><div id="nivelMic"></div><span id="umbralMic"></span></div>
+    <p class="ayuda">Cuando cantás, la barra verde tiene que pasar la rayita blanca. En silencio, quedar por debajo.</p>
 
-    <p id="resumen" class="tenue"></p>
-  </section>
-</main>
+    <div class="ajuste">
+      <span class="etiqueta">Letra</span>
+      <p id="estadoLetra" class="ayuda"></p>
+      <div class="paso">
+        <button id="letraAntes" class="boton fantasma chico">− 0,25 s</button>
+        <span id="desfaseLetra">0,00 s</span>
+        <button id="letraDespues" class="boton fantasma chico">+ 0,25 s</button>
+      </div>
+      <p class="ayuda">Si la letra aparece antes de tiempo, tocá +. Si aparece tarde, tocá −.</p>
+      <form id="formLetra" class="fila-form">
+        <input id="consultaLetra" placeholder="Artista y canción" autocomplete="off">
+        <button class="boton chico">Buscar letra</button>
+      </form>
+    </div>
+  </aside>
 
-<footer class="tenue">Funciona mejor con auriculares. Uso personal.</footer>
+  <!-- resultado final -->
+  <div id="resultado" class="modal" hidden>
+    <div class="tarjeta-resultado vidrio">
+      <div id="estrellas" class="estrellas"></div>
+      <div class="gran-porcentaje"><span id="rPorcentaje">0</span>%</div>
+      <p id="rFrase" class="frase"></p>
+      <p id="rTono" class="tenue r-tono"></p>
+      <div class="resumen">
+        <div><b id="rOk">0</b><span>acertadas</span></div>
+        <div><b id="rMal">0</b><span>falladas</span></div>
+        <div><b id="rRacha">0</b><span>mejor racha</span></div>
+        <div><b id="rAyudas">0</b><span>veces con guía</span></div>
+      </div>
+      <div class="acciones">
+        <button id="otraVez" class="boton primario">Cantar de nuevo</button>
+        <button id="elegirOtra" class="boton fantasma">Elegir otra canción</button>
+      </div>
+    </div>
+  </div>
+</section>
+
 <script type="module" src="app.js"></script>
 </body>
 </html>

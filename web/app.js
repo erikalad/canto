@@ -1,5 +1,5 @@
-import { detectarTono, volumenDb, hzAMidi, nombreNota, diferenciaOctava } from './afinacion.js';
-import { Entrenador } from './guia.js';
+import { detectarTono, volumenDb, hzAMidi, diferenciaOctava } from './afinacion.js';
+import { Entrenador, Puntaje } from './guia.js';
 
 const $ = (s) => document.querySelector(s);
 const api = async (ruta, opciones = {}) => {
@@ -11,79 +11,72 @@ const api = async (ruta, opciones = {}) => {
   }
   return r;
 };
+const json = (ruta, cuerpo) => api(ruta, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) }).then((r) => r.json());
 const mmss = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const limitar = (x, a, b) => Math.max(a, Math.min(b, x));
 
-// ------------------------------------------------------------ biblioteca
+// Avisamos al programa que la página sigue abierta (si se cierra, se apaga solo).
+setInterval(() => fetch('/api/latido').catch(() => {}), 15000);
+fetch('/api/latido').catch(() => {});
+
+// ================================================================ biblioteca
 let canciones = [];
 let temporizadorLista = null;
-
-async function cargarLista() {
-  try {
-    canciones = await (await api('/api/canciones')).json();
-  } catch { return programarLista(5000); }
-  dibujarLista();
-  const ocupada = canciones.some((c) => !['lista', 'error'].includes(c.estado));
-  programarLista(ocupada ? 1500 : 10000);
-}
-function programarLista(ms) { clearTimeout(temporizadorLista); temporizadorLista = setTimeout(cargarLista, ms); }
-
 const ETAPAS = {
   'en espera': 'En la fila…', 'bajando el audio': 'Bajando el audio', 'preparando': 'Preparando',
   'separando la voz': 'Separando la voz de la música', 'analizando tu guía': 'Estudiando la melodía',
-  'guardando': 'Guardando', 'lista': 'Lista para cantar',
+  'buscando la letra': 'Buscando la letra', 'guardando': 'Guardando',
 };
 
+async function cargarLista() {
+  try { canciones = await (await api('/api/canciones')).json(); } catch { return programarLista(5000); }
+  dibujarLista();
+  programarLista(canciones.some((c) => !['lista', 'error'].includes(c.estado)) ? 1500 : 10000);
+}
+function programarLista(ms) { clearTimeout(temporizadorLista); temporizadorLista = setTimeout(cargarLista, ms); }
+
+function el(tag, clase, texto) { const e = document.createElement(tag); if (clase) e.className = clase; if (texto != null) e.textContent = texto; return e; }
+function boton(texto, fn, clase = 'boton chico') { const b = el('button', clase, texto); b.onclick = fn; return b; }
+
 function dibujarLista() {
-  const ul = $('#lista');
-  ul.innerHTML = '';
+  const cont = $('#lista');
+  cont.innerHTML = '';
   $('#vacia').hidden = canciones.length > 0;
   for (const c of canciones) {
-    const li = document.createElement('li');
-    const nombre = document.createElement('div');
-    nombre.className = 'nombre';
-    const t = document.createElement('strong');
-    t.textContent = c.titulo;
-    const e = document.createElement('div');
-    e.className = 'estado' + (c.estado === 'error' ? ' error' : '');
-    if (c.estado === 'error') e.textContent = c.error || 'Algo falló';
-    else if (c.estado === 'lista') e.textContent = `${ETAPAS.lista} · ${mmss(c.duracion || 0)}`;
-    else e.textContent = `${ETAPAS[c.estado] || c.estado}${c.progreso ? ` · ${c.progreso} %` : ''}`;
-    nombre.append(t, e);
+    const t = el('article', 'tarjeta vidrio');
+    const portada = el('div', 'portada', '🎵');
+    if (c.miniatura) { const img = el('img'); img.src = c.miniatura; img.alt = ''; img.onerror = () => img.remove(); portada.append(img); }
+    if (c.estado === 'lista') { const b = el('button', 'cantar', '▶'); b.title = 'Cantar'; b.onclick = () => abrir(c); portada.append(b); }
+    const cuerpo = el('div', 'cuerpo');
+    cuerpo.append(el('strong', null, c.titulo));
+    let estado;
+    if (c.estado === 'error') estado = el('span', 'estado mal', c.error || 'Algo falló');
+    else if (c.estado === 'lista') estado = el('span', 'estado bien', `Lista para cantar · ${mmss(c.duracion || 0)}`);
+    else estado = el('span', 'estado', `${ETAPAS[c.estado] || c.estado}${c.progreso ? ` · ${c.progreso} %` : ''}`);
+    cuerpo.append(estado);
     if (!['lista', 'error'].includes(c.estado)) {
-      const p = document.createElement('div'); p.className = 'progreso';
-      const b = document.createElement('div'); b.style.width = `${c.progreso || 3}%`;
-      p.append(b); nombre.append(p);
+      const p = el('div', 'progreso'); const b = el('div'); b.style.width = `${c.progreso || 3}%`; p.append(b); cuerpo.append(p);
     }
-    li.append(nombre);
-    if (c.estado === 'lista') li.append(boton('Cantar', () => abrir(c), 'primario chico'));
-    if (c.estado === 'error' && (c.origen || '').startsWith('http')) li.append(boton('Reintentar', () => reintentar(c), 'chico'));
-    if (['lista', 'error'].includes(c.estado)) li.append(boton('Borrar', () => borrar(c), 'chico'));
-    ul.append(li);
+    const acc = el('div', 'acciones-tarjeta');
+    if (c.estado === 'lista') acc.append(boton('Cantar', () => abrir(c), 'boton primario chico'));
+    if (c.estado === 'error' && (c.origen || '').startsWith('http')) acc.append(boton('Reintentar', () => reintentar(c)));
+    if (['lista', 'error'].includes(c.estado)) acc.append(boton('Borrar', () => borrar(c), 'boton fantasma chico'));
+    if (acc.children.length) cuerpo.append(acc);
+    t.append(portada, cuerpo);
+    cont.append(t);
   }
 }
-function boton(texto, fn, clase) { const b = document.createElement('button'); b.textContent = texto; b.className = clase; b.onclick = fn; return b; }
-
 async function reintentar(c) { await api(`/api/canciones/${c.id}/reintentar`, { method: 'POST' }); cargarLista(); }
-async function borrar(c) {
-  if (!confirm(`¿Borrar "${c.titulo}"?`)) return;
-  await api(`/api/canciones/${c.id}`, { method: 'DELETE' });
-  cargarLista();
-}
-
+async function borrar(c) { if (!confirm(`¿Borrar "${c.titulo}"?`)) return; await api(`/api/canciones/${c.id}`, { method: 'DELETE' }); cargarLista(); }
 function avisar(texto) { const p = $('#avisoAgregar'); p.textContent = texto || ''; p.hidden = !texto; }
 
 $('#formLink').addEventListener('submit', async (ev) => {
-  ev.preventDefault();
-  avisar('');
-  try {
-    await api('/api/canciones', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: $('#link').value }) });
-    $('#link').value = '';
-    cargarLista();
-  } catch (e) { avisar(e.message); }
+  ev.preventDefault(); avisar('');
+  try { await json('/api/canciones', { url: $('#link').value }); $('#link').value = ''; cargarLista(); }
+  catch (e) { avisar(e.message); }
 });
 $('#archivo').addEventListener('change', async (ev) => {
-  const f = ev.target.files[0];
-  if (!f) return;
+  const f = ev.target.files[0]; if (!f) return;
   avisar('');
   const datos = new FormData(); datos.append('archivo', f);
   try { await api('/api/canciones/archivo', { method: 'POST', body: datos }); cargarLista(); }
@@ -91,11 +84,12 @@ $('#archivo').addEventListener('change', async (ev) => {
   ev.target.value = '';
 });
 
-// ------------------------------------------------------------ audio
+// ================================================================ audio
 let ctx = null, gMusica = null, gGuia = null;
 let fuentes = null, inicioCtx = 0, posicionPausa = 0, sonando = false;
-let buffers = null;     // { musica, voz } del tono actual
-let cancion = null, analisis = null, entrenador = null, tono = 0;
+let buffers = null;
+let cancion = null, analisis = null, entrenador = null, puntaje = null, tono = 0;
+let letra = null, lineas = [];
 let mic = null, analizador = null, muestraMic = null;
 const cfg = { modo: 'auto', maxGuia: 0.8, volMusica: 0.85, parlantes: false, exigencia: 'normal', sensibilidad: 55 };
 
@@ -105,16 +99,13 @@ function asegurarAudio() {
   gMusica = ctx.createGain(); gMusica.gain.value = cfg.volMusica; gMusica.connect(ctx.destination);
   gGuia = ctx.createGain(); gGuia.gain.value = 0; gGuia.connect(ctx.destination);
 }
-
 async function cargarTono(n) {
-  const [m, v] = await Promise.all(['musica', 'voz'].map(async (p) => {
-    const datos = await (await api(`/api/canciones/${cancion.id}/audio/${p}/${n}`)).arrayBuffer();
-    return ctx.decodeAudioData(datos);
-  }));
+  const [m, v] = await Promise.all(['musica', 'voz'].map(async (p) => ctx.decodeAudioData(await (await api(`/api/canciones/${cancion.id}/audio/${p}/${n}`)).arrayBuffer())));
   return { musica: m, voz: v };
 }
-
+const demora = () => (ctx ? (ctx.outputLatency || 0) + (ctx.baseLatency || 0) + 0.03 : 0);
 function posicion() { return sonando ? posicionPausa + (ctx.currentTime - inicioCtx) : posicionPausa; }
+function tiempoCancion() { return posicion() - (sonando ? demora() : 0); }
 
 function arrancar(desde) {
   pararFuentes();
@@ -127,150 +118,180 @@ function arrancar(desde) {
   m.onended = () => { if (fuentes && fuentes.m === m && sonando && posicion() >= dur - 0.3) terminar(); };
   fuentes = { m, v };
   inicioCtx = cuando; posicionPausa = desde; sonando = true;
-  $('#play').textContent = '⏸';
+  $('#play').textContent = '❚❚';
 }
-function pararFuentes() {
-  if (!fuentes) return;
-  try { fuentes.m.stop(); fuentes.v.stop(); } catch {}
-  fuentes = null;
-}
-function pausar() {
-  posicionPausa = posicion();
-  sonando = false; pararFuentes();
-  $('#play').textContent = '▶';
-  mostrarMensaje('En pausa', '');
-}
-function terminar() {
-  sonando = false; pararFuentes(); posicionPausa = 0;
-  $('#play').textContent = '▶';
-  const s = entrenador.stats;
-  const pct = s.comparados ? Math.round((100 * s.afinados) / s.comparados) : null;
-  mostrarMensaje('¡Terminaste! 👏', 'bien');
-  $('#resumen').textContent = pct == null ? '' :
-    `Afinación: ${pct} % del tiempo en la nota. La voz guía te acompañó ${s.ayudas} ${s.ayudas === 1 ? 'vez' : 'veces'}.`;
+function pararFuentes() { if (!fuentes) return; try { fuentes.m.stop(); fuentes.v.stop(); } catch {} fuentes = null; }
+function pausar() { posicionPausa = posicion(); sonando = false; pararFuentes(); $('#play').textContent = '▶'; mostrarAviso('En pausa', ''); }
+function saltar(p) {
+  p = limitar(p, 0, buffers.musica.duration - 0.5);
+  puntaje.reiniciar(p); trazo = []; popups = []; actualizarMarcador();
+  sonando ? arrancar(p) : (posicionPausa = p);
 }
 
 async function abrirMicrofono() {
   if (mic) { mic.getTracks().forEach((t) => t.stop()); mic = null; }
   try {
-    mic = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: cfg.parlantes, noiseSuppression: false, autoGainControl: false },
-    });
-  } catch {
-    mostrarMensaje('Necesito permiso para usar el micrófono', 'mal');
-    return false;
-  }
+    mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: cfg.parlantes, noiseSuppression: false, autoGainControl: false } });
+  } catch { mostrarAviso('Necesito permiso para usar el micrófono', 'mal', 6); return false; }
   const src = ctx.createMediaStreamSource(mic);
-  analizador = ctx.createAnalyser();
-  analizador.fftSize = 2048;
+  analizador = ctx.createAnalyser(); analizador.fftSize = 2048;
   src.connect(analizador);
   muestraMic = new Float32Array(analizador.fftSize);
   return true;
 }
 
-// ------------------------------------------------------------ escenario
+// ================================================================ escenario
+function cargando(texto) { $('#cargando').hidden = !texto; $('#textoCargando').textContent = texto || ''; }
+
 async function abrir(c) {
   asegurarAudio();
   if (ctx.state === 'suspended') await ctx.resume();
   cancion = c; tono = 0; posicionPausa = 0; sonando = false; pararFuentes();
-  $('#biblioteca').hidden = true; $('#agregar').hidden = true; $('#escenario').hidden = false;
+  $('#inicio').hidden = true; $('#escenario').hidden = false; $('#resultado').hidden = true;
   $('#titulo').textContent = c.titulo;
-  $('#resumen').textContent = '';
+  $('#artista').textContent = c.artista || '';
   $('#sugerencia').hidden = true;
-  mostrarMensaje('Cargando la canción…', '');
   $('#play').disabled = true;
+  cargando('Cargando la canción…');
+  window.scrollTo(0, 0);
   try {
-    analisis = await (await api(`/api/canciones/${c.id}/analisis`)).json();
-    buffers = await cargarTono(0);
-  } catch (e) { mostrarMensaje('No pude cargar la canción: ' + e.message, 'mal'); return; }
+    [analisis, buffers] = await Promise.all([api(`/api/canciones/${c.id}/analisis`).then((r) => r.json()), cargarTono(0)]);
+  } catch (e) { cargando(''); mostrarAviso('No pude cargar la canción: ' + e.message, 'mal', 8); return; }
   entrenador = new Entrenador(analisis, { exigencia: cfg.exigencia, parlantes: cfg.parlantes });
-  trazo = [];
-  actualizarTono();
+  puntaje = new Puntaje(analisis.notas);
+  rangoNotas();
+  trazo = []; popups = [];
+  actualizarTono(); actualizarMarcador();
   $('#total').textContent = mmss(buffers.musica.duration);
   $('#play').disabled = false;
-  mostrarMensaje('Tocá ▶ para empezar', '');
+  cargando('');
+  mostrarAviso('Tocá ▶ para empezar', '', 4);
+  cargarLetra();
 }
 
 $('#cerrar').onclick = () => {
   if (sonando) pausar();
-  $('#escenario').hidden = true; $('#biblioteca').hidden = false; $('#agregar').hidden = false;
-  buffers = null; cancion = null;
+  $('#escenario').hidden = true; $('#inicio').hidden = false; $('#panel').hidden = true;
+  buffers = null; cancion = null; analisis = null;
   cargarLista();
 };
-
 $('#play').onclick = async () => {
   if (!buffers) return;
   if (ctx.state === 'suspended') await ctx.resume();
   if (sonando) return pausar();
   if (!analizador && !(await abrirMicrofono())) return;
-  $('#resumen').textContent = '';
-  if (posicionPausa === 0) entrenador.reiniciar();
+  if (posicionPausa === 0) { entrenador.reiniciar(); puntaje.reiniciar(0); trazo = []; actualizarMarcador(); }
   arrancar(posicionPausa);
 };
-$('#atras').onclick = () => { if (!buffers) return; const p = Math.max(0, posicion() - 10); sonando ? arrancar(p) : (posicionPausa = p); };
-$('#barra').addEventListener('input', (e) => {
-  if (!buffers) return;
-  const p = (e.target.value / 1000) * buffers.musica.duration;
-  sonando ? arrancar(p) : (posicionPausa = p);
-});
+$('#atras').onclick = () => { if (buffers) saltar(posicion() - 10); };
+$('#barra').addEventListener('input', (e) => { if (buffers) saltar((e.target.value / 1000) * buffers.musica.duration); });
 document.addEventListener('keydown', (e) => {
-  if (e.code === 'Space' && !$('#escenario').hidden && e.target.tagName !== 'INPUT') { e.preventDefault(); $('#play').click(); }
+  if (e.code === 'Space' && !$('#escenario').hidden && !['INPUT', 'BUTTON'].includes(e.target.tagName)) { e.preventDefault(); $('#play').click(); }
 });
 
-// ------------------------------------------------------------ tonalidad
-function textoTono(n) {
-  if (n === 0) return 'Original';
-  const a = Math.abs(n);
-  return `${n > 0 ? '+' : '−'}${a} ${a === 1 ? 'medio tono' : 'medios tonos'}`;
+function terminar() {
+  sonando = false; pararFuentes(); posicionPausa = 0;
+  $('#play').textContent = '▶';
+  const pct = puntaje.porcentaje ?? 0;
+  const estrellas = Math.round(pct / 20);
+  $('#estrellas').innerHTML = '★★★★★'.split('').map((s, i) => `<span class="${i < estrellas ? '' : 'apagada'}">★</span>`).join('');
+  $('#rPorcentaje').textContent = pct;
+  $('#rFrase').textContent = pct >= 85 ? '¡Sos una estrella! 🌟' : pct >= 65 ? '¡Muy bien cantado!' : pct >= 40 ? '¡Vas mejorando!' : '¡A seguir practicando!';
+  $('#rOk').textContent = puntaje.ok; $('#rMal').textContent = puntaje.mal;
+  $('#rRacha').textContent = puntaje.mejorRacha || 0; $('#rAyudas').textContent = entrenador.stats.ayudas;
+  $('#rTono').textContent = `Versión: ${textoTono(tono).replace('medios', 'medios tonos')}${nombreTonalidad(tono) ? ` · ${nombreTonalidad(tono)}` : ''}`;
+  if (puntaje.porcentaje != null) guardarVersion(puntaje.porcentaje);
+  $('#resultado').hidden = false;
 }
+$('#otraVez').onclick = () => { $('#resultado').hidden = true; $('#play').click(); };
+$('#elegirOtra').onclick = () => { $('#resultado').hidden = true; $('#cerrar').click(); };
+
+function actualizarMarcador() {
+  if (!puntaje) return;
+  const pct = puntaje.porcentaje;
+  $('#porcentaje').textContent = pct == null ? '–' : `${pct}%`;
+  const arco = $('#arco');
+  arco.style.strokeDashoffset = 169.6 * (1 - (pct ?? 0) / 100);
+  arco.style.stroke = pct == null ? 'transparent' : pct >= 70 ? 'var(--verde)' : pct >= 45 ? 'var(--oro)' : 'var(--rojo)';
+  $('#cOk').textContent = puntaje.ok; $('#cMal').textContent = puntaje.mal; $('#cRacha').textContent = puntaje.racha;
+}
+
+// ================================================================ tonalidad
+const NOMBRES = ['Do', 'Do♯', 'Re', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
+function nombreTonalidad(n) {
+  const k = analisis?.tonalidad;
+  return k ? `${NOMBRES[(((k.tonica + n) % 12) + 12) % 12]} ${k.modo}` : '';
+}
+function textoCorto(n) { return n === 0 ? 'Original' : `${n > 0 ? '+' : '−'}${Math.abs(n)}`; }
+function dibujarVersiones() {
+  const vs = cancion?.versiones || {};
+  const tonos = Object.keys(vs).map(Number);
+  if (!tonos.includes(tono)) tonos.push(tono);
+  if (!tonos.includes(0)) tonos.push(0);
+  tonos.sort((a, b) => a - b);
+  $('#versiones').hidden = tonos.length < 2;
+  const cont = $('#listaVersiones'); cont.innerHTML = '';
+  for (const n of tonos) {
+    const b = el('button', 'version' + (n === tono ? ' activa' : ''), `${textoCorto(n)} · ${nombreTonalidad(n)}`);
+    const mejor = vs[String(n)]?.mejor;
+    if (mejor != null) { const sm = el('small', null, `${mejor}%`); sm.title = 'Tu mejor resultado en esta versión'; b.append(sm); }
+    b.title = n === 0 ? 'Tonalidad original de la canción' : `${textoTono(n)} desde el original`;
+    b.onclick = () => cambiarTono(n);
+    cont.append(b);
+  }
+}
+async function guardarVersion(porcentaje = null) {
+  if (!cancion) return;
+  try { const info = await json(`/api/canciones/${cancion.id}/version`, { tono, porcentaje }); cancion.versiones = info.versiones; } catch {}
+  dibujarVersiones();
+}
+function textoTono(n) { if (n === 0) return 'Original'; const a = Math.abs(n); return `${n > 0 ? '+' : '−'}${a} ${a === 1 ? 'medio tono' : 'medios'}`; }
 function actualizarTono() {
   $('#tono').textContent = textoTono(tono);
-  $('#tonoOriginal').hidden = tono === 0;
   $('#bajarTono').disabled = tono <= -7; $('#subirTono').disabled = tono >= 7;
+  const nombre = nombreTonalidad(tono);
+  $('#tonalidad').textContent = nombre ? (tono === 0 ? `${nombre} (original)` : `en ${nombre}`) : '';
+  $('#chipTono').hidden = !nombre;
+  $('#chipTono').textContent = tono === 0 ? `🎼 ${nombre}` : `🎼 ${nombre} · original ${nombreTonalidad(0)}`;
+  $('#chipTono').title = 'Tonalidad detectada';
+  dibujarVersiones();
 }
 let cambiandoTono = false;
 async function cambiarTono(n) {
   if (!buffers || cambiandoTono || n === tono || n < -7 || n > 7) return;
   cambiandoTono = true;
-  ['#bajarTono', '#subirTono', '#tonoOriginal'].forEach((s) => ($(s).disabled = true));
-  const estabaSonando = sonando;
-  const pos = posicion();
+  $('#bajarTono').disabled = $('#subirTono').disabled = true;
+  const estabaSonando = sonando, pos = posicion();
   if (estabaSonando) pausar();
-  mostrarMensaje(`Pasando a ${textoTono(n).toLowerCase()}… la primera vez tarda unos segundos`, '');
+  cargando('Cambiando el tono… la primera vez tarda unos segundos');
   try {
-    const nuevos = await cargarTono(n);
-    buffers = nuevos; tono = n;
-    entrenador.setTono(n);
-    trazo = [];
-    mostrarMensaje(`Listo: ${textoTono(n).toLowerCase()}`, 'bien');
-    if (estabaSonando) arrancar(pos);
-  } catch (e) {
-    mostrarMensaje('No pude cambiar el tono: ' + e.message, 'mal');
-    if (estabaSonando) arrancar(pos);
-  }
+    buffers = await cargarTono(n); tono = n;
+    entrenador.setTono(n); puntaje.tono = n; trazo = [];
+    guardarVersion();
+    mostrarAviso(n === 0 ? 'Tono original' : `Listo: ${textoTono(n).replace('medios', 'medios tonos')}`, 'bien', 3);
+  } catch (e) { mostrarAviso('No pude cambiar el tono: ' + e.message, 'mal', 6); }
+  cargando('');
+  if (estabaSonando) arrancar(pos);
   cambiandoTono = false;
-  $('#tonoOriginal').disabled = false;
-  actualizarTono();
+  rangoNotas(); actualizarTono();
 }
 $('#bajarTono').onclick = () => cambiarTono(tono - 1);
 $('#subirTono').onclick = () => cambiarTono(tono + 1);
-$('#tonoOriginal').onclick = () => cambiarTono(0);
 
 let sugerenciaActual = null;
 function mostrarSugerencia(s) {
   sugerenciaActual = s;
-  const n = Math.abs(s.semitonos);
-  const cuanto = `${n} ${n === 1 ? 'medio tono' : 'medios tonos'}`;
-  $('#textoSugerencia').textContent = s.motivo === 'altas'
-    ? `Las notas más altas te están costando. ¿Probamos ${cuanto} más abajo?`
-    : `Las notas más bajas te están costando. ¿Probamos ${cuanto} más arriba?`;
+  const n = Math.abs(s.semitonos), cuanto = `${n} ${n === 1 ? 'medio tono' : 'medios tonos'}`;
+  $('#textoSugerencia').textContent = s.motivo === 'altas' ? `Las notas más altas te están costando. ¿Probamos ${cuanto} más abajo?` : `Las notas más bajas te están costando. ¿Probamos ${cuanto} más arriba?`;
   $('#aceptarSugerencia').textContent = s.semitonos < 0 ? `Bajar ${cuanto}` : `Subir ${cuanto}`;
   $('#sugerencia').hidden = false;
 }
-$('#aceptarSugerencia').onclick = () => { $('#sugerencia').hidden = true; if (sugerenciaActual) cambiarTono(Math.max(-7, Math.min(7, tono + sugerenciaActual.semitonos))); };
+$('#aceptarSugerencia').onclick = () => { $('#sugerencia').hidden = true; if (sugerenciaActual) cambiarTono(limitar(tono + sugerenciaActual.semitonos, -7, 7)); };
 $('#rechazarSugerencia').onclick = () => { $('#sugerencia').hidden = true; entrenador?.rechazarSugerencia(); };
 
-// ------------------------------------------------------------ ajustes
+// ================================================================ ajustes
+$('#abrirAjustes').onclick = () => ($('#panel').hidden = !$('#panel').hidden);
+$('#cerrarAjustes').onclick = () => ($('#panel').hidden = true);
 function segmentado(id, fn) {
   $(id).addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -280,147 +301,291 @@ function segmentado(id, fn) {
 }
 segmentado('#modoGuia', (v) => (cfg.modo = v));
 segmentado('#exigencia', (v) => { cfg.exigencia = v; entrenador?.setOpciones({ exigencia: v }); });
-segmentado('#salida', async (v) => {
-  cfg.parlantes = v === 'parlantes';
-  entrenador?.setOpciones({ parlantes: cfg.parlantes });
-  if (analizador) await abrirMicrofono();   // con parlantes activamos el cancelador de eco
-});
+segmentado('#salida', async (v) => { cfg.parlantes = v === 'parlantes'; entrenador?.setOpciones({ parlantes: cfg.parlantes }); if (analizador) await abrirMicrofono(); });
 $('#maxGuia').oninput = (e) => (cfg.maxGuia = e.target.value / 100);
 $('#volMusica').oninput = (e) => { cfg.volMusica = e.target.value / 100; if (gMusica) gMusica.gain.setTargetAtTime(cfg.volMusica, ctx.currentTime, 0.05); };
 $('#sensibilidad').oninput = (e) => (cfg.sensibilidad = +e.target.value);
 const umbralDb = () => -72 + (100 - cfg.sensibilidad) * 0.5;
 
-// ------------------------------------------------------------ escuchar y comparar
+// ================================================================ letra
+async function cargarLetra(consulta) {
+  letra = null; lineas = []; dibujarLetra(true);
+  $('#estadoLetra').textContent = 'Buscando la letra…';
+  try {
+    letra = consulta ? await json(`/api/canciones/${cancion.id}/letra`, { consulta }) : await (await api(`/api/canciones/${cancion.id}/letra`)).json();
+  } catch { letra = { estado: 'sin_conexion', lineas: [] }; }
+  prepararLineas();
+}
+function prepararLineas() {
+  const d = letra?.desfase || 0;
+  const crudas = (letra?.lineas || []).map(([t, txt]) => ({ t: t + d, txt }));
+  lineas = [];
+  for (let i = 0; i < crudas.length; i++) {
+    const l = crudas[i];
+    if (!l.txt) continue;
+    const fin = i + 1 < crudas.length ? crudas[i + 1].t : l.t + 6;
+    lineas.push({ ...l, fin: Math.min(fin, l.t + 12), palabras: null });
+  }
+  $('#desfaseLetra').textContent = `${(letra?.desfase || 0) >= 0 ? '+' : ''}${(letra?.desfase || 0).toFixed(2).replace('.', ',')} s`;
+  $('#estadoLetra').textContent = letra?.estado === 'ok' ? `Letra de LRCLIB${letra.cancion ? `: ${letra.artista || ''} – ${letra.cancion}` : ''}.`
+    : letra?.estado === 'sin_conexion' ? 'No pude buscar la letra (¿hay internet?).' : 'No encontré la letra. Probá buscarla con otro nombre.';
+  lineaMostrada = -2;
+  dibujarLetra(true);
+}
+// Reparte las palabras de un renglón según cuándo canta de verdad la voz,
+// así el color avanza con el canto y no a velocidad pareja.
+function tiemposPalabras(l) {
+  if (l.palabras) return l.palabras;
+  const textos = l.txt.split(/\s+/).filter(Boolean);
+  const paso = analisis.paso, cantados = [];
+  for (let i = Math.floor(l.t / paso); i < Math.min(analisis.nota.length, Math.ceil(l.fin / paso)); i++) if (i >= 0 && analisis.nota[i] != null) cantados.push(i * paso);
+  const pesos = textos.map((w) => w.length + 1), totalPeso = pesos.reduce((a, b) => a + b, 0);
+  let acum = 0;
+  l.palabras = textos.map((txt, k) => {
+    const q0 = acum / totalPeso, q1 = (acum + pesos[k]) / totalPeso; acum += pesos[k];
+    const at = (q) => cantados.length > 4 ? cantados[Math.min(cantados.length - 1, Math.floor(q * (cantados.length - 1)))] : l.t + q * (l.fin - l.t);
+    return { txt, a: at(q0), b: Math.max(at(q1), at(q0) + 0.08) };
+  });
+  return l.palabras;
+}
+let lineaMostrada = -2;
+function dibujarLetra(forzar = false) {
+  const actual = $('#lineaActual'), sig = $('#lineaSiguiente');
+  if (!lineas.length) {
+    if (forzar) {
+      actual.className = 'linea-actual sin-letra';
+      actual.textContent = letra ? (letra.estado === 'ok' ? 'Esta canción no tiene letra' : 'Sin letra para esta canción · podés buscarla en Ajustes') : 'Buscando la letra…';
+      sig.textContent = '';
+    }
+    return;
+  }
+  const t = tiempoCancion();
+  let i = -1;
+  for (let k = 0; k < lineas.length; k++) if (lineas[k].t - 0.4 <= t) i = k; else break;
+  // Si el renglón ya terminó y falta para el próximo, mostramos el próximo de antemano
+  if (i >= 0 && t > lineas[i].fin + 0.3 && i + 1 < lineas.length) i = i + 1;
+  if (i < 0) i = 0;
+  if (i !== lineaMostrada || forzar) {
+    lineaMostrada = i;
+    actual.className = 'linea-actual';
+    actual.innerHTML = '';
+    for (const p of tiemposPalabras(lineas[i])) { const s = el('span', 'palabra', p.txt); actual.append(s, document.createTextNode(' ')); }
+    sig.textContent = lineas[i + 1]?.txt || '';
+  }
+  const ps = tiemposPalabras(lineas[i]);
+  actual.querySelectorAll('.palabra').forEach((s, k) => {
+    const p = ps[k]; const f = limitar((t - p.a) / (p.b - p.a), 0, 1);
+    s.style.setProperty('--p', `${Math.round(f * 100)}%`);
+  });
+}
+async function moverLetra(d) {
+  if (!letra || letra.estado !== 'ok') return;
+  letra = await json(`/api/canciones/${cancion.id}/letra`, { desfase: (letra.desfase || 0) + d });
+  prepararLineas();
+}
+$('#letraAntes').onclick = () => moverLetra(-0.25);
+$('#letraDespues').onclick = () => moverLetra(0.25);
+$('#formLetra').addEventListener('submit', (e) => { e.preventDefault(); const q = $('#consultaLetra').value.trim(); if (q && cancion) cargarLetra(q); });
+
+// ================================================================ escuchar y comparar
 const MENSAJES = {
-  bien: ['¡Muy bien! 🎯', 'bien'],
-  arriba: ['Un poquito más arriba ↑', 'mal'],
-  abajo: ['Un poquito más abajo ↓', 'mal'],
-  entra: ['¡Entrá! Ahora va la voz 🎶', 'mal'],
-  fuera: ['Acá no va voz, esperá', 'mal'],
-  adelantada: ['Vas un poquito antes del tiempo, esperá', 'mal'],
-  atrasada: ['Vas un poquito después del tiempo, entrá antes', 'mal'],
+  bien: ['¡Muy bien!', 'bien'], arriba: ['Más arriba ↑', 'mal'], abajo: ['Más abajo ↓', 'mal'],
+  entra: ['¡Entrá! Ahora va la voz', 'mal'], fuera: ['Acá no va voz', 'mal'],
+  adelantada: ['Vas antes del tiempo', 'mal'], atrasada: ['Vas después del tiempo', 'mal'],
 };
-let ultimoMensaje = '';
-function mostrarMensaje(texto, clase) {
-  if (texto === ultimoMensaje) return;
-  ultimoMensaje = texto;
-  const m = $('#mensaje'); m.textContent = texto; m.className = 'mensaje ' + (clase || '');
+let avisoHasta = 0, avisoTexto = '';
+function mostrarAviso(texto, clase, segundos = 0) {
+  const a = $('#aviso');
+  if (segundos) avisoHasta = performance.now() / 1000 + segundos;
+  if (texto === avisoTexto && a.classList.contains(clase || 'x')) return;
+  avisoTexto = texto;
+  a.textContent = texto; a.className = 'aviso' + (texto ? ' visible ' + (clase || '') : '');
 }
 
-let trazo = [];      // [t, midi, bien]
-let ultimoPaso = 0, historialMidi = [], vozActual = null, ultimoResultado = null;
-let mensajeHasta = 0;
+let trazo = [];   // [t, midi] de la voz de quien canta
+let popups = [];  // textos que suben y se desvanecen
+let ultimoPaso = 0, historialMidi = [], ultimoResultado = null, vozAhora = null;
 
 function escuchar() {
   if (!analizador || !ctx) return { midi: null, canta: false, db: -100 };
   analizador.getFloatTimeDomainData(muestraMic);
   const db = volumenDb(muestraMic);
   let midi = null;
-  if (db > umbralDb()) {
-    const { hz } = detectarTono(muestraMic, ctx.sampleRate);
-    if (hz > 70 && hz < 1100) midi = hzAMidi(hz);
-  }
-  historialMidi.push(midi);
-  if (historialMidi.length > 3) historialMidi.shift();
-  const validos = historialMidi.filter((m) => m != null).sort((a, b) => a - b);
-  const suave = midi == null ? null : validos[Math.floor(validos.length / 2)];
+  if (db > umbralDb()) { const { hz } = detectarTono(muestraMic, ctx.sampleRate); if (hz > 70 && hz < 1100) midi = hzAMidi(hz); }
+  historialMidi.push(midi); if (historialMidi.length > 3) historialMidi.shift();
+  const v = historialMidi.filter((m) => m != null).sort((a, b) => a - b);
+  const suave = midi == null ? null : v[Math.floor(v.length / 2)];
   return { midi: suave, canta: suave != null, db };
 }
 
+const TOL = { facil: 0.85, normal: 0.6, exigente: 0.4 };
 function bucle() {
   const ahora = performance.now() / 1000;
   const dt = Math.min(0.2, ahora - (ultimoPaso || ahora));
   ultimoPaso = ahora;
   const voz = escuchar();
-  // nivel del micrófono
-  $('#nivelMic').style.width = `${Math.max(0, Math.min(100, (voz.db + 80) * 1.25))}%`;
-  $('#umbralMic').style.left = `${Math.max(0, Math.min(100, (umbralDb() + 80) * 1.25))}%`;
-
+  if (!$('#panel').hidden) {
+    $('#nivelMic').style.width = `${limitar((voz.db + 80) * 1.25, 0, 100)}%`;
+    $('#umbralMic').style.left = `${limitar((umbralDb() + 80) * 1.25, 0, 100)}%`;
+  }
+  vozAhora = null;
   if (sonando && entrenador && buffers) {
-    // Lo que la persona escucha llega un poquito después de lo que se manda a los parlantes.
-    const demora = (ctx.outputLatency || 0) + (ctx.baseLatency || 0) + 0.03;
-    const t = posicion() - demora;
+    const t = tiempoCancion();
     const r = entrenador.actualizar(t, dt, voz);
     ultimoResultado = r;
-    let guia = cfg.modo === 'siempre' ? 1 : cfg.modo === 'nunca' ? 0 : r.guia;
+    const guia = cfg.modo === 'siempre' ? 1 : cfg.modo === 'nunca' ? 0 : r.guia;
     gGuia.gain.setTargetAtTime(guia * cfg.maxGuia, ctx.currentTime, 0.08);
     $('#nivelGuia').style.width = `${guia * 100}%`;
-    if (voz.canta) {
-      const o = entrenador.objetivo(t);
-      const bien = r.error != null && Math.abs(r.error) <= entrenador.tolerancia;
-      // dibujamos la voz en la misma octava que la nota del artista
-      const ref = o ?? r.objetivo;
-      const m = ref == null ? voz.midi : ref + diferenciaOctava(voz.midi, ref);
-      trazo.push([t, m, r.error == null ? null : bien]);
+    $('#pildoraGuia').hidden = !(cfg.modo === 'auto' && guia > 0.25);
+
+    for (const ev of puntaje.actualizar(t, dt, voz, TOL[cfg.exigencia])) {
+      popups.push({ t0: ahora, nota: ev.nota, tipo: ev.tipo });
+      actualizarMarcador();
     }
+    if (voz.canta) {
+      const ref = notaCerca(t) ?? r.objetivo;
+      const m = ref == null ? voz.midi : ref + diferenciaOctava(voz.midi, ref);
+      trazo.push([t, m]);
+      vozAhora = m;
+    } else if (trazo.length && trazo[trazo.length - 1][1] != null) trazo.push([t, null]);
     while (trazo.length && trazo[0][0] < t - 4) trazo.shift();
-    if (ahora > mensajeHasta) {
-      const [txt, clase] = MENSAJES[r.estado] || (guia > 0.3 && cfg.modo === 'auto' ? ['Te acompaño con la voz original 🎧', 'guia'] : ['🎵', '']);
-      mostrarMensaje(txt, clase);
-      mensajeHasta = ahora + 0.35;
+    if (ahora > avisoHasta) {
+      const msg = MENSAJES[r.estado];
+      if (msg && r.estado !== 'bien') mostrarAviso(msg[0], msg[1]);
+      else mostrarAviso('', '');
     }
     if (r.sugerencia && cfg.modo !== 'nunca') mostrarSugerencia(r.sugerencia);
-    $('#tiempo').textContent = mmss(posicion());
-    $('#barra').value = Math.round((1000 * posicion()) / buffers.musica.duration);
+    const pos = posicion();
+    $('#tiempo').textContent = mmss(pos);
+    const avance = (1000 * pos) / buffers.musica.duration;
+    $('#barra').value = Math.round(avance);
+    $('#barra').style.setProperty('--avance', `${avance / 10}%`);
   }
 }
 setInterval(bucle, 30);
 
-// ------------------------------------------------------------ dibujo
-const lienzo = $('#lienzo');
-const g = lienzo.getContext('2d');
+function notaCerca(t) {
+  if (!puntaje) return null;
+  let mejor = null, d = 1e9;
+  for (let k = Math.max(0, puntaje.i - 2); k < puntaje.notas.length; k++) {
+    const n = puntaje.notas[k];
+    if (n.a > t + 1) break;
+    const dist = t < n.a ? n.a - t : t > n.b ? t - n.b : 0;
+    if (dist < d) { d = dist; mejor = n.m + tono; }
+  }
+  return d < 1.5 ? mejor : null;
+}
+
+// ================================================================ dibujo (estilo karaoke)
+const lienzo = $('#lienzo'), g = lienzo.getContext('2d');
+let lo = 55, hi = 75;
+function rangoNotas() {
+  const ns = analisis?.notas || [];
+  if (!ns.length) { lo = analisis.rango[0] + tono - 3; hi = analisis.rango[1] + tono + 3; return; }
+  const ms = ns.map((n) => n[2]).sort((a, b) => a - b);
+  const p = (q) => ms[Math.floor(q * (ms.length - 1))];
+  lo = p(0.02) + tono - 2; hi = p(0.98) + tono + 2;
+  if (hi - lo < 12) { const c = (hi + lo) / 2; lo = c - 6; hi = c + 6; }
+}
+function redondeado(x, y, w, h, r) {
+  r = Math.min(r, h / 2, w / 2);
+  g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+const COLORES = { perfecta: '#ffd166', bien: '#3ee6a0', mal: '#ff6b7a', saltada: '#ffffff' };
+const TEXTOS = { perfecta: '¡Perfecto!', bien: '¡Bien!', mal: 'Uy' };
+
 function dibujar() {
   requestAnimationFrame(dibujar);
-  if ($('#escenario').hidden || !analisis) return;
+  if ($('#escenario').hidden || !analisis || !puntaje) return;
   const dpr = window.devicePixelRatio || 1;
   const W = lienzo.clientWidth, H = lienzo.clientHeight;
-  if (lienzo.width !== W * dpr) { lienzo.width = W * dpr; lienzo.height = H * dpr; }
+  if (lienzo.width !== Math.round(W * dpr) || lienzo.height !== Math.round(H * dpr)) { lienzo.width = Math.round(W * dpr); lienzo.height = Math.round(H * dpr); }
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, W, H);
-  const demora = ctx ? (ctx.outputLatency || 0) + (ctx.baseLatency || 0) + 0.03 : 0;
-  const t = posicion() - (sonando ? demora : 0);
-  const antes = 3, despues = 5;
-  const xDe = (s) => ((s - (t - antes)) / (antes + despues)) * W;
-  const lo = Math.floor(analisis.rango[0] + tono - 4), hi = Math.ceil(analisis.rango[1] + tono + 4);
-  const yDe = (m) => H - 16 - ((m - lo) / (hi - lo)) * (H - 32);
+  dibujarLetra();
 
-  // líneas de cada nota
-  g.font = '11px system-ui'; g.fillStyle = '#6f6890';
-  for (let m = lo; m <= hi; m++) {
-    const y = yDe(m);
-    const esDo = ((m % 12) + 12) % 12 === 0;
-    g.strokeStyle = esDo ? '#3a3356' : '#221d33';
-    g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
-    if (esDo || m === lo) g.fillText(nombreNota(m), 4, y - 2);
+  const t = tiempoCancion();
+  const xAhora = W * 0.3, pxSeg = (W - xAhora) / 6;
+  const xDe = (s) => xAhora + (s - t) * pxSeg;
+  const arriba = 64, abajo = 22;
+  const fila = (H - arriba - abajo) / (hi - lo);
+  const yDe = (m) => H - abajo - (limitar(m, lo - 1, hi + 1) - lo) * fila;
+  const alto = limitar(fila * 0.95, 9, 20);
+
+  // carriles suaves
+  for (let m = Math.ceil(lo); m <= hi; m++) {
+    g.fillStyle = m % 12 === 0 ? 'rgba(255,255,255,.07)' : m % 2 ? 'rgba(255,255,255,.018)' : 'rgba(255,255,255,0)';
+    g.fillRect(0, yDe(m) - fila / 2, W, fila);
   }
-  // notas del artista
-  const paso = analisis.paso;
-  const i0 = Math.max(0, Math.floor((t - antes) / paso)), i1 = Math.min(analisis.nota.length - 1, Math.ceil((t + despues) / paso));
-  g.lineCap = 'round'; g.lineWidth = 8; g.strokeStyle = 'rgba(255,111,168,.55)';
+  // zona pasada levemente más oscura
+  const sombra = g.createLinearGradient(0, 0, xAhora, 0);
+  sombra.addColorStop(0, 'rgba(10,6,20,.55)'); sombra.addColorStop(1, 'rgba(10,6,20,0)');
+  g.fillStyle = sombra; g.fillRect(0, 0, xAhora, H);
+
+  // notas
+  const ns = puntaje.notas;
+  const grad = g.createLinearGradient(0, 0, W, 0);
+  grad.addColorStop(0, '#ff4d9d'); grad.addColorStop(1, '#ffb054');
+  for (const n of ns) {
+    const x0 = xDe(n.a), x1 = xDe(n.b);
+    if (x1 < -10) continue;
+    if (x0 > W + 10) break;
+    const y = yDe(n.m + tono) - alto / 2, w = Math.max(6, x1 - x0 - 2);
+    const activa = n.a <= t && t < n.b;
+    redondeado(x0, y, w, alto, alto / 2);
+    g.fillStyle = n.res === 'mal' ? 'rgba(255,107,122,.10)' : activa ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.11)';
+    g.fill();
+    g.lineWidth = activa ? 2 : 1.2;
+    g.strokeStyle = n.res === 'perfecta' ? 'rgba(255,209,102,.9)' : n.res === 'mal' ? 'rgba(255,107,122,.45)' : activa ? 'rgba(255,255,255,.85)' : 'rgba(255,255,255,.32)';
+    if (activa) { g.shadowColor = 'rgba(255,255,255,.6)'; g.shadowBlur = 14; }
+    g.stroke(); g.shadowBlur = 0;
+    // la parte que ya acertaste se pinta
+    if (n.relleno.length) {
+      g.save(); redondeado(x0, y, w, alto, alto / 2); g.clip();
+      g.fillStyle = n.res === 'perfecta' ? '#ffd166' : grad;
+      g.shadowColor = 'rgba(255,90,150,.9)'; g.shadowBlur = 16;
+      for (const [a, b] of n.relleno) g.fillRect(xDe(a), y, Math.max(2, xDe(b) - xDe(a) + 1), alto);
+      g.restore();
+    }
+  }
+
+  // línea de "ahora"
+  const lg = g.createLinearGradient(0, 0, 0, H);
+  lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(0.5, 'rgba(255,255,255,.55)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = lg; g.fillRect(xAhora - 1, 0, 2, H);
+
+  // tu voz: una estela celeste que brilla
+  g.lineWidth = 4; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.strokeStyle = '#49e3ff'; g.shadowColor = '#49e3ff'; g.shadowBlur = 12;
   g.beginPath();
-  let abierto = false;
-  for (let i = i0; i <= i1; i++) {
-    const m = analisis.nota[i];
-    if (m == null) { abierto = false; continue; }
-    const x = xDe(i * paso), y = yDe(m + tono);
-    if (!abierto) { g.moveTo(x, y); abierto = true; } else g.lineTo(x, y);
+  let previa = null;
+  for (const [s, m] of trazo) {
+    if (m == null || m < lo - 1 || m > hi + 1) { previa = null; continue; }
+    const x = xDe(s), y = yDe(m);
+    // un salto grande (cambio de nota de referencia) corta la estela en vez de dibujar una raya vertical
+    if (previa == null || Math.abs(m - previa) > 3.5) g.moveTo(x, y); else g.lineTo(x, y);
+    previa = m;
   }
-  g.stroke();
-  // ahora
-  const xa = xDe(t);
-  g.lineWidth = 2; g.strokeStyle = '#ffffff55';
-  g.beginPath(); g.moveTo(xa, 0); g.lineTo(xa, H); g.stroke();
-  // voz de quien canta
-  for (const [s, m, bien] of trazo) {
-    g.fillStyle = bien == null ? '#9d95b8' : bien ? '#4fd1a5' : '#ff8a5c';
-    g.beginPath(); g.arc(xDe(s), yDe(m), 4, 0, Math.PI * 2); g.fill();
+  g.stroke(); g.shadowBlur = 0;
+  if (vozAhora != null) {
+    const y = yDe(vozAhora);
+    g.beginPath(); g.arc(xAhora, y, 9, 0, Math.PI * 2);
+    g.fillStyle = '#fff'; g.shadowColor = '#49e3ff'; g.shadowBlur = 22; g.fill(); g.shadowBlur = 0;
+    g.beginPath(); g.arc(xAhora, y, 4, 0, Math.PI * 2); g.fillStyle = '#49e3ff'; g.fill();
   }
-  // voz guía activa
-  const nivel = sonando && ultimoResultado ? (cfg.modo === 'auto' ? ultimoResultado.guia : cfg.modo === 'siempre' ? 1 : 0) : 0;
-  if (nivel > 0.05) {
-    g.fillStyle = `rgba(143,180,255,${0.12 * nivel})`;
-    g.fillRect(0, 0, W, H);
+
+  // carteles de cada nota juzgada
+  const ahora = performance.now() / 1000;
+  popups = popups.filter((p) => ahora - p.t0 < 1.1);
+  g.textAlign = 'center'; g.font = '800 17px Inter, system-ui, sans-serif';
+  for (const p of popups) {
+    if (p.tipo === 'saltada') continue;
+    const k = (ahora - p.t0) / 1.1;
+    g.globalAlpha = 1 - k;
+    g.fillStyle = COLORES[p.tipo];
+    g.fillText(TEXTOS[p.tipo], limitar(xDe(p.nota.b), 40, W - 40), yDe(p.nota.m + tono) - alto - 6 - k * 26);
   }
+  g.globalAlpha = 1;
 }
 requestAnimationFrame(dibujar);
 

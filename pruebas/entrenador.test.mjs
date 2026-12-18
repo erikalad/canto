@@ -90,4 +90,22 @@ const objetivoEn = (t) => nota[Math.round(t / paso)];
   assert.ok(max < 0.05 && sug === 0);
   console.log('✓ con la tonalidad cambiada compara contra el tono nuevo');
 }
+
+// 7) Puntaje por nota
+import { Puntaje } from '../web/guia.js';
+{
+  const notas = [];
+  for (let k = 0; k < 20; k++) notas.push([k * 0.5, k * 0.5 + 0.45, melodia[k % melodia.length]]);
+  const p = new Puntaje(notas);
+  for (let t = 0; t < 11; t += 0.03) {
+    const k = Math.floor(t / 0.5);
+    const malo = k >= 10 && k < 14;  // 4 notas desafinadas
+    p.actualizar(t, 0.03, { midi: melodia[k % melodia.length] + (malo ? 2 : 0), canta: true }, 0.6);
+  }
+  assert.equal(p.ok, 16); assert.equal(p.mal, 4); assert.equal(p.porcentaje, 80);
+  console.log('✓ puntaje: 16 acertadas, 4 falladas, 80 %');
+  p.reiniciar(5);
+  assert.equal(p.ok, 10); assert.equal(p.mal, 0);
+  console.log('✓ volver atrás borra lo que viene después');
+}
 console.log('Todo bien');

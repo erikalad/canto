@@ -208,3 +208,80 @@ export class Entrenador {
 
   rechazarSugerencia() { this.rechazos++; }
 }
+
+// Puntaje por nota, como en los juegos de karaoke: cada barra se marca como
+// perfecta, bien o fallada según cuánto tiempo estuviste en la nota.
+export class Puntaje {
+  constructor(notas) {
+    this.notas = (notas || []).map(([a, b, m]) => ({ a, b, m, total: 0, hit: 0, res: null, relleno: [] }));
+    this.tono = 0;
+    this.reiniciar(0);
+  }
+
+  reiniciar(desde = 0) {
+    for (const n of this.notas) {
+      if (n.b > desde) { n.total = 0; n.hit = 0; n.res = null; n.relleno = []; }
+    }
+    this.racha = 0;
+    this.mejorRacha = this.mejorRacha || 0;
+    this.i = Math.max(0, this.notas.findIndex((n) => n.b > desde));
+    if (this.i < 0) this.i = this.notas.length;
+    this.recontar();
+  }
+
+  recontar() {
+    this.ok = 0; this.mal = 0; this.perfectas = 0;
+    for (const n of this.notas) {
+      if (n.res === 'perfecta' || n.res === 'bien') this.ok++;
+      if (n.res === 'perfecta') this.perfectas++;
+      if (n.res === 'mal') this.mal++;
+    }
+  }
+
+  get porcentaje() { const t = this.ok + this.mal; return t ? Math.round((100 * this.ok) / t) : null; }
+
+  // Devuelve las notas que se acaban de juzgar.
+  actualizar(t, dt, voz, tol) {
+    const eventos = [];
+    const N = this.notas;
+    while (this.i < N.length && N[this.i].b + 0.3 < t) {
+      const n = N[this.i];
+      if (n.res == null) {
+        const largo = n.b - n.a;
+        if (n.total >= 0.6 * largo) {
+          const r = n.hit / Math.max(n.total, 0.05);
+          n.res = r >= 0.8 ? 'perfecta' : r >= 0.45 ? 'bien' : 'mal';
+          if (n.res === 'mal') this.racha = 0; else { this.racha++; this.mejorRacha = Math.max(this.mejorRacha, this.racha); }
+          eventos.push({ tipo: n.res, nota: n });
+        } else n.res = 'saltada';
+      }
+      this.i++;
+    }
+    for (let k = this.i; k < N.length && N[k].a - 0.2 <= t; k++) {
+      const n = N[k];
+      if (n.a <= t && t < n.b) n.total += dt;
+    }
+    if (voz.canta && voz.midi != null) {
+      // la nota que suena ahora, y la de hace un instante (la gente reacciona un poquito tarde)
+      const candidatas = [];
+      for (let k = Math.max(0, this.i - 1); k < N.length && N[k].a <= t + 0.05; k++) {
+        const n = N[k];
+        if (!n.res && ((n.a - 0.05 <= t && t < n.b) || (n.a <= t - 0.15 && t - 0.15 < n.b))) candidatas.push(n);
+      }
+      for (const n of candidatas) {
+        const d = voz.midi - (n.m + this.tono);
+        const e = d - 12 * Math.round(d / 12);
+        if (Math.abs(e) <= tol + 0.2) {
+          n.hit = Math.min(n.hit + dt, Math.max(n.total, dt));
+          const ta = Math.max(n.a, Math.min(t, n.b));
+          const ult = n.relleno[n.relleno.length - 1];
+          if (ult && ta - ult[1] < dt + 0.06) ult[1] = ta;
+          else n.relleno.push([Math.max(n.a, ta - dt), ta]);
+          break;
+        }
+      }
+    }
+    if (eventos.length) this.recontar();
+    return eventos;
+  }
+}

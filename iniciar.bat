@@ -41,5 +41,13 @@ if errorlevel 1 (
   .venv\Scripts\python.exe -m pip install -q -U "yt-dlp[default]" >nul 2>&1
 )
 
+rem Crear el acceso directo de Canto (doble clic y se abre sin esta ventana)
+if not exist "%USERPROFILE%\Desktop\Canto.lnk" (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0app\crear-acceso.ps1"
+  echo.
+  echo   A partir de ahora abri Canto con el icono del Escritorio.
+  echo.
+)
+
 .venv\Scripts\python.exe -m canto.servidor
 pause

@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from .analisis import analizar_voz
+from .analisis import analizar_voz, croma, notas_de, tonalidad
 
 RAIZ = Path(__file__).resolve().parent.parent
 BIBLIOTECA = Path(os.environ.get("CANTO_BIBLIOTECA", RAIZ / "biblioteca"))
@@ -115,7 +115,12 @@ def bajar_de_youtube(cid, url):
     archivos = [p for p in destino.glob("original.*") if p.suffix not in (".part", ".json")]
     if not archivos:
         raise RuntimeError("No se pudo bajar el audio.")
-    guardar_info(cid, titulo=titulo)
+    miniatura = info.get("thumbnail")
+    vid = info.get("id")
+    if vid and re.fullmatch(r"[\w-]{6,20}", vid):
+        miniatura = f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+    guardar_info(cid, titulo=titulo, artista=info.get("artist") or info.get("creator") or info.get("uploader"),
+                 cancion=info.get("track"), miniatura=miniatura)
     return archivos[0]
 
 
@@ -206,12 +211,19 @@ def procesar(cid, url=None, archivo=None):
         voz, musica = separar(cid, mezcla)
         guardar_info(cid, estado="analizando tu guía", progreso=0)
         analisis = analizar_voz(voz.mean(axis=1), TASA)
+        analisis["notas"] = notas_de(analisis)
+        analisis["tonalidad"] = tonalidad(croma(musica.mean(axis=1), TASA), analisis["notas"])
         (d / "analisis.json").write_text(json.dumps(analisis), encoding="utf-8")
         guardar_info(cid, estado="guardando", progreso=50)
         a_mp3(musica, TASA, d / "musica_0.mp3")
         a_mp3(voz, TASA, d / "voz_0.mp3")
-        guardar_info(cid, estado="lista", progreso=100, duracion=analisis["duracion"],
+        guardar_info(cid, estado="buscando la letra", progreso=90, duracion=analisis["duracion"],
                      rango=analisis["rango"])
+        try:
+            buscar_letra(cid)
+        except Exception:
+            pass
+        guardar_info(cid, estado="lista", progreso=100)
     except Exception as e:
         guardar_info(cid, estado="error", error=_explicar(e))
     finally:
@@ -271,6 +283,63 @@ def con_tono(cid, pista, semitonos):
              "-codec:a", "libmp3lame", "-q:a", "2", "-f", "mp3", str(salida) + ".part"])
     os.replace(str(salida) + ".part", salida)
     return salida
+
+
+def leer_analisis(cid):
+    """Análisis con las notas (las canciones viejas no las tenían: se calculan y guardan)."""
+    p = carpeta(cid) / "analisis.json"
+    a = json.loads(p.read_text(encoding="utf-8"))
+    cambio = False
+    if "notas" not in a:
+        a["notas"] = notas_de(a)
+        cambio = True
+    if "tonalidad" not in a:
+        try:
+            r = subprocess.run([ffmpeg(), "-loglevel", "error", "-i", str(carpeta(cid) / "musica_0.mp3"),
+                                "-ac", "1", "-ar", "11025", "-f", "f32le", "-"], stdout=subprocess.PIPE, check=True)
+            a["tonalidad"] = tonalidad(croma(np.frombuffer(r.stdout, dtype=np.float32), 11025), a["notas"])
+            cambio = True
+        except Exception:
+            pass
+    if cambio:
+        p.write_text(json.dumps(a), encoding="utf-8")
+    return a
+
+
+def guardar_version(cid, tono, porcentaje):
+    """Recuerda las versiones (tonos) que probaste y tu mejor % en cada una."""
+    info = leer_info(cid) or {}
+    versiones = info.get("versiones") or {}
+    clave = str(int(tono))
+    v = versiones.get(clave) or {}
+    v["veces"] = v.get("veces", 0) + 1
+    if porcentaje is not None:
+        v["mejor"] = max(v.get("mejor", 0), int(porcentaje))
+        v["ultimo"] = int(porcentaje)
+    versiones[clave] = v
+    return guardar_info(cid, versiones=versiones, ultimo_tono=int(tono))
+
+
+def buscar_letra(cid, consulta=None):
+    from . import letra
+    info = leer_info(cid) or {}
+    datos = letra.obtener(info, leer_analisis(cid)["notas"], consulta)
+    (carpeta(cid) / "letra.json").write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+    return datos
+
+
+def leer_letra(cid):
+    p = carpeta(cid) / "letra.json"
+    if p.exists():
+        return json.loads(p.read_text(encoding="utf-8"))
+    return buscar_letra(cid)
+
+
+def guardar_desfase(cid, desfase):
+    datos = leer_letra(cid)
+    datos["desfase"] = round(max(-60.0, min(60.0, float(desfase))), 2)
+    (carpeta(cid) / "letra.json").write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+    return datos
 
 
 def borrar(cid):

@@ -152,3 +152,105 @@ def _inicios_de_nota(midi):
         silencio = 0
         previa = m
     return inicios
+
+
+def notas_de(analisis):
+    """Convierte la melodía (una medición cada 20 ms) en notas prolijas,
+    como barras de karaoke: [[inicio, fin, nota], ...] en segundos y medios tonos."""
+    paso = analisis["paso"]
+    m = np.array([np.nan if v is None else v for v in analisis["nota"]], dtype=float)
+    n = len(m)
+    # 1) Corregir saltos de octava sueltos comparando con la mediana cercana
+    ref = _mediana_nan(m, 25)
+    dif = m - ref
+    malos = np.abs(dif) > 8
+    m[malos] = m[malos] - 12 * np.round(dif[malos] / 12)
+    # 2) Cortar en notas: silencio de 60 ms o cambio de altura sostenido
+    notas = []
+    i = 0
+    while i < n:
+        if np.isnan(m[i]):
+            i += 1
+            continue
+        inicio = i
+        actual = m[i]
+        cuadros = [m[i]]
+        j = i + 1
+        huecos = 0
+        while j < n:
+            v = m[j]
+            if np.isnan(v):
+                huecos += 1
+                if huecos >= 3:
+                    break
+                j += 1
+                continue
+            huecos = 0
+            if abs(v - actual) > 0.75:
+                sig = m[j:j + 4]
+                sig = sig[~np.isnan(sig)]
+                if sig.size >= 3 and np.all(np.abs(sig - v) < 0.6):
+                    break  # empieza otra nota
+            cuadros.append(v)
+            actual = float(np.median(cuadros[-10:]))
+            j += 1
+        fin = j - huecos
+        if fin - inicio >= 5:  # al menos 0,1 s
+            notas.append([inicio * paso, fin * paso, int(round(float(np.median(cuadros))))])
+        i = j
+    # 3) Unir notas iguales casi pegadas
+    unidas = []
+    for nt in notas:
+        if unidas and nt[2] == unidas[-1][2] and nt[0] - unidas[-1][1] < 0.09:
+            unidas[-1][1] = nt[1]
+        else:
+            unidas.append(nt)
+    return [[round(a, 2), round(b, 2), c] for a, b, c in unidas]
+
+
+# Perfiles de Krumhansl: qué tanto "pesa" cada nota en una tonalidad mayor o menor.
+_MAYOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
+_MENOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
+
+
+def croma(audio, sr):
+    """Cuánta energía tiene cada una de las 12 notas en todo el tema."""
+    objetivo = 11025
+    if sr != objetivo:
+        n = int(len(audio) * objetivo / sr)
+        audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio)
+        sr = objetivo
+    largo, hop = 4096, 2048
+    if len(audio) < largo:
+        return np.zeros(12)
+    n = (len(audio) - largo) // hop
+    ventana = np.hanning(largo)
+    frec = np.fft.rfftfreq(largo, 1 / sr)
+    sel = (frec >= 55) & (frec <= 1760)
+    clase = (np.round(12 * np.log2(frec[sel] / 440) + 69).astype(int)) % 12
+    total = np.zeros(12)
+    for k in range(0, n, 256):
+        idx = np.arange(k, min(n, k + 256))[:, None] * hop + np.arange(largo)[None, :]
+        mag = np.abs(np.fft.rfft(audio[idx] * ventana, axis=1))[:, sel]
+        mag = np.log1p(100 * mag / (mag.max(axis=1, keepdims=True) + 1e-9))
+        total += np.bincount(clase, weights=mag.sum(axis=0), minlength=12)
+    return total
+
+
+def tonalidad(croma_musica, notas=None):
+    """Devuelve {'tonica': 0-11 (0 = Do), 'modo': 'mayor'|'menor', 'confianza': 0-1}."""
+    c = np.asarray(croma_musica, dtype=float)
+    c = c / (c.sum() + 1e-9)
+    if notas:
+        v = np.zeros(12)
+        for a, b, m in notas:
+            v[m % 12] += b - a
+        if v.sum() > 0:
+            c = c + 0.5 * v / v.sum()
+    mejor = (-2, 0, "mayor")
+    for t in range(12):
+        for modo, perfil in (("mayor", _MAYOR), ("menor", _MENOR)):
+            r = float(np.corrcoef(c, np.roll(perfil, t))[0, 1])
+            if r > mejor[0]:
+                mejor = (r, t, modo)
+    return {"tonica": mejor[1], "modo": mejor[2], "confianza": round(max(0.0, mejor[0]), 2)}

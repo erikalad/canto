@@ -4,6 +4,7 @@ import re
 import shutil
 import sys
 import threading
+import time
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -37,6 +38,33 @@ class Pedido(BaseModel):
     url: str
 
 
+_ultimo_latido = [time.time()]
+_trabajando = [0]
+
+
+@app.get("/api/latido")
+def latido():
+    _ultimo_latido[0] = time.time()
+    return {"ok": True}
+
+
+def _procesar(*a, **k):
+    _trabajando[0] += 1
+    try:
+        P.procesar(*a, **k)
+    finally:
+        _trabajando[0] -= 1
+
+
+def _vigilar_apagado():
+    """Abierto como app: si se cierra la ventana (sin latidos por 2 minutos) y no
+    se está preparando ninguna canción, el programa se cierra solo."""
+    while True:
+        time.sleep(15)
+        if _trabajando[0] == 0 and time.time() - _ultimo_latido[0] > 120:
+            os._exit(0)
+
+
 @app.get("/api/canciones")
 def canciones():
     return P.listar()
@@ -48,7 +76,7 @@ def agregar(p: Pedido):
     if not YOUTUBE.match(url):
         raise HTTPException(400, "Pegá un link de YouTube (youtube.com o youtu.be).")
     cid = P.nueva(url, "Buscando la canción…")
-    cola.submit(P.procesar, cid, url=url)
+    cola.submit(_procesar, cid, url=url)
     return P.leer_info(cid)
 
 
@@ -62,7 +90,7 @@ async def subir(archivo: UploadFile = File(...)):
     destino = P.carpeta(cid) / f"original{ext}"
     with destino.open("wb") as f:
         shutil.copyfileobj(archivo.file, f)
-    cola.submit(P.procesar, cid, archivo=str(destino))
+    cola.submit(_procesar, cid, archivo=str(destino))
     return P.leer_info(cid)
 
 
@@ -71,7 +99,7 @@ def reintentar(cid: str):
     info = _info(cid)
     if info.get("origen", "").startswith("http"):
         P.guardar_info(cid, estado="en espera", error=None, progreso=0)
-        cola.submit(P.procesar, cid, url=info["origen"])
+        cola.submit(_procesar, cid, url=info["origen"])
         return P.leer_info(cid)
     raise HTTPException(400, "Para reintentar un archivo subido, volvé a subirlo.")
 
@@ -85,10 +113,49 @@ def borrar(cid: str):
 
 @app.get("/api/canciones/{cid}/analisis")
 def analisis(cid: str):
-    p = P.carpeta(cid) / "analisis.json"
-    if not p.exists():
+    _info(cid)
+    if not (P.carpeta(cid) / "analisis.json").exists():
         raise HTTPException(404, "Todavía no está lista")
-    return FileResponse(p, media_type="application/json")
+    return P.leer_analisis(cid)
+
+
+class PedidoVersion(BaseModel):
+    tono: int
+    porcentaje: int | None = None
+
+
+@app.post("/api/canciones/{cid}/version")
+def version(cid: str, p: PedidoVersion):
+    _info(cid)
+    if not -7 <= p.tono <= 7:
+        raise HTTPException(400, "Tono fuera de rango")
+    return P.guardar_version(cid, p.tono, p.porcentaje)
+
+
+class PedidoLetra(BaseModel):
+    consulta: str | None = None
+    desfase: float | None = None
+
+
+@app.get("/api/canciones/{cid}/letra")
+def letra(cid: str):
+    _info(cid)
+    try:
+        return P.leer_letra(cid)
+    except Exception:
+        return {"estado": "sin_conexion", "lineas": [], "desfase": 0.0}
+
+
+@app.post("/api/canciones/{cid}/letra")
+def cambiar_letra(cid: str, p: PedidoLetra):
+    _info(cid)
+    if p.desfase is not None:
+        return P.guardar_desfase(cid, p.desfase)
+    consulta = (p.consulta or "").strip()[:200] or None
+    try:
+        return P.buscar_letra(cid, consulta)
+    except Exception:
+        return {"estado": "sin_conexion", "lineas": [], "desfase": 0.0}
 
 
 @app.get("/api/canciones/{cid}/audio/{pista}/{semitonos}")
@@ -159,6 +226,8 @@ def main():
     print(f"\n  🎤 Canto está andando en {direccion}\n  Para cerrarlo, cerrá esta ventana.\n", flush=True)
     if os.environ.get("CANTO_SIN_NAVEGADOR") != "1":
         threading.Timer(1.5, lambda: webbrowser.open(direccion)).start()
+    if os.environ.get("CANTO_AUTOAPAGAR") == "1":
+        threading.Thread(target=_vigilar_apagado, daemon=True).start()
     uvicorn.run(app, host=HOST, port=PUERTO, log_level="warning")
 
 

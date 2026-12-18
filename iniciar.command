@@ -36,4 +36,12 @@ else
   .venv/bin/python -m pip install -q -U "yt-dlp[default]" >/dev/null 2>&1
 fi
 
+# En Mac: crear el ícono de Canto (doble clic y se abre sin esta ventana)
+if [ "$(uname)" = "Darwin" ] && [ ! -d "$HOME/Applications/Canto.app" ]; then
+  bash app/crear-app-mac.sh || true
+  echo ""
+  echo "  A partir de ahora abrí Canto con el ícono del Escritorio (o desde Aplicaciones)."
+  echo ""
+fi
+
 .venv/bin/python -m canto.servidor
