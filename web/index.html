@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canto</title>
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<header>
+  <h1>🎤 Canto</h1>
+  <p class="sub">Cantá tranquila: si te perdés, la voz original aparece y te acompaña.</p>
+</header>
+
+<main>
+  <section id="agregar" class="tarjeta">
+    <form id="formLink">
+      <input id="link" type="url" placeholder="Pegá acá el link de YouTube" autocomplete="off" required>
+      <button type="submit" class="primario">Preparar canción</button>
+    </form>
+    <div class="alternativa">
+      o <label class="enlace">subí un archivo de audio<input id="archivo" type="file" accept="audio/*,video/*" hidden></label>
+    </div>
+    <p id="avisoAgregar" class="aviso" hidden></p>
+  </section>
+
+  <section id="biblioteca" class="tarjeta">
+    <h2>Tus canciones</h2>
+    <ul id="lista"></ul>
+    <p id="vacia" class="tenue">Todavía no hay canciones. Pegá un link arriba para empezar.</p>
+  </section>
+
+  <section id="escenario" class="tarjeta" hidden>
+    <div class="cabecera">
+      <h2 id="titulo"></h2>
+      <button id="cerrar" class="chico">← Volver</button>
+    </div>
+
+    <div id="mensaje" class="mensaje">Tocá ▶ para empezar</div>
+    <div id="sugerencia" class="sugerencia" hidden>
+      <span id="textoSugerencia"></span>
+      <button id="aceptarSugerencia" class="primario chico"></button>
+      <button id="rechazarSugerencia" class="chico">No, gracias</button>
+    </div>
+
+    <canvas id="lienzo" width="1100" height="300"></canvas>
+
+    <div class="transporte">
+      <button id="play" class="redondo" title="Reproducir o pausar">▶</button>
+      <button id="atras" class="chico" title="Volver 10 segundos">⟲ 10 s</button>
+      <span id="tiempo">0:00</span>
+      <input id="barra" type="range" min="0" max="1000" value="0">
+      <span id="total">0:00</span>
+    </div>
+
+    <div class="controles">
+      <div class="grupo">
+        <h3>Tonalidad</h3>
+        <div class="fila">
+          <button id="bajarTono" class="chico">− medio tono</button>
+          <strong id="tono">Original</strong>
+          <button id="subirTono" class="chico">+ medio tono</button>
+        </div>
+        <button id="tonoOriginal" class="enlace-boton" hidden>Volver al original</button>
+      </div>
+
+      <div class="grupo">
+        <h3>Voz guía</h3>
+        <div class="segmentado" id="modoGuia">
+          <button data-v="auto" class="activo">Automática</button>
+          <button data-v="siempre">Siempre</button>
+          <button data-v="nunca">Nunca</button>
+        </div>
+        <div class="medidor"><div id="nivelGuia"></div></div>
+        <label>Volumen máximo de la guía <input id="maxGuia" type="range" min="0" max="100" value="80"></label>
+      </div>
+
+      <div class="grupo">
+        <h3>Ajustes</h3>
+        <div class="segmentado" id="salida">
+          <button data-v="auriculares" class="activo">Con auriculares</button>
+          <button data-v="parlantes">Con parlantes</button>
+        </div>
+        <div class="segmentado" id="exigencia">
+          <button data-v="facil">Fácil</button>
+          <button data-v="normal" class="activo">Normal</button>
+          <button data-v="exigente">Exigente</button>
+        </div>
+        <label>Volumen de la música <input id="volMusica" type="range" min="0" max="100" value="85"></label>
+        <label>Sensibilidad del micrófono <input id="sensibilidad" type="range" min="0" max="100" value="55"></label>
+        <div class="medidor mic"><div id="nivelMic"></div><span id="umbralMic"></span></div>
+      </div>
+    </div>
+
+    <p id="resumen" class="tenue"></p>
+  </section>
+</main>
+
+<footer class="tenue">Funciona mejor con auriculares. Uso personal.</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

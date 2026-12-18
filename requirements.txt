@@ -1,0 +1,10 @@
+torch
+demucs>=4.1
+yt-dlp[default]
+deno
+fastapi
+uvicorn
+python-multipart
+soundfile
+numpy
+imageio-ffmpeg
