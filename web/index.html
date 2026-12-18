@@ -12,6 +12,11 @@
 
 <!-- ============================== INICIO -->
 <section id="inicio">
+  <nav class="pestanas">
+    <button data-v="canciones" class="activa">🎤 Canciones</button>
+    <button data-v="ejercicios">🎯 Ejercicios para afinar</button>
+  </nav>
+  <div id="vistaCanciones">
   <header class="hero">
     <h1 class="logo">Canto</h1>
     <p class="lema">Buscá una canción de YouTube y cantá. Si te perdés, la voz original aparece y te acompaña.</p>
@@ -47,6 +52,84 @@
   </div>
   <div id="lista" class="grilla"></div>
   <p id="vacia" class="tenue centro">Todavía no hay canciones. Pegá un link arriba para empezar.</p>
+  </div>
+
+  <div id="vistaEjercicios" hidden>
+    <header class="hero chico">
+      <h1 class="logo">Afiná</h1>
+      <p class="lema">Ejercicios cortitos y fáciles para entrenar el oído y aprender a leer la pantalla. Usá auriculares.</p>
+    </header>
+
+    <div class="tutorial vidrio">
+      <h2 class="titulo-seccion">Cómo leer la pantalla</h2>
+      <svg class="dibujo-tutorial" viewBox="0 0 760 250" role="img" aria-label="Cómo se ven las notas y tu voz">
+        <defs>
+          <linearGradient id="tRelleno" x1="0" x2="1"><stop offset="0" stop-color="#ff4d9d"/><stop offset="1" stop-color="#ffb054"/></linearGradient>
+          <filter id="tBrillo"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        </defs>
+        <g>
+          <rect x="8" y="10" width="174" height="230" rx="16" fill="rgba(255,255,255,.035)" stroke="rgba(255,255,255,.07)"/>
+          <text x="95" y="40" fill="#3ee6a0" font-size="15" font-weight="800" text-anchor="middle">¡Bien!</text>
+          <rect x="30" y="115" width="130" height="30" rx="15" fill="rgba(255,255,255,.1)" stroke="rgba(255,255,255,.45)"/>
+          <rect x="30" y="115" width="130" height="30" rx="15" fill="url(#tRelleno)" opacity=".9"/>
+          <path d="M34 130 q8 -5 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0" stroke="#49e3ff" stroke-width="5" fill="none" filter="url(#tBrillo)" stroke-linecap="round" clip-path="url(#corte0)"/>
+          <clipPath id="corte0"><rect x="34" y="0" width="126" height="260"/></clipPath>
+          <text x="95" y="215" fill="#e9e3ff" font-size="14" font-weight="700" text-anchor="middle">Tu voz va por la barra</text>
+        </g>
+        <g>
+          <rect x="198" y="10" width="174" height="230" rx="16" fill="rgba(255,255,255,.035)" stroke="rgba(255,255,255,.07)"/>
+          <text x="285" y="40" fill="#ffb054" font-size="15" font-weight="800" text-anchor="middle">Cantás alto</text>
+          <rect x="220" y="140" width="130" height="30" rx="15" fill="rgba(255,255,255,.1)" stroke="rgba(255,255,255,.45)"/>
+          
+          <path d="M224 95 q8 -5 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0" stroke="#49e3ff" stroke-width="5" fill="none" filter="url(#tBrillo)" stroke-linecap="round" clip-path="url(#corte190)"/>
+          <clipPath id="corte190"><rect x="224" y="0" width="126" height="260"/></clipPath>
+          <text x="285" y="215" fill="#e9e3ff" font-size="14" font-weight="700" text-anchor="middle">Bajá un poquito ↓</text>
+        </g>
+        <g>
+          <rect x="388" y="10" width="174" height="230" rx="16" fill="rgba(255,255,255,.035)" stroke="rgba(255,255,255,.07)"/>
+          <text x="475" y="40" fill="#ffb054" font-size="15" font-weight="800" text-anchor="middle">Cantás bajo</text>
+          <rect x="410" y="90" width="130" height="30" rx="15" fill="rgba(255,255,255,.1)" stroke="rgba(255,255,255,.45)"/>
+          
+          <path d="M414 170 q8 -5 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0" stroke="#49e3ff" stroke-width="5" fill="none" filter="url(#tBrillo)" stroke-linecap="round" clip-path="url(#corte380)"/>
+          <clipPath id="corte380"><rect x="414" y="0" width="126" height="260"/></clipPath>
+          <text x="475" y="215" fill="#e9e3ff" font-size="14" font-weight="700" text-anchor="middle">Subí un poquito ↑</text>
+        </g>
+        <g>
+          <rect x="578" y="10" width="174" height="230" rx="16" fill="rgba(255,255,255,.035)" stroke="rgba(255,255,255,.07)"/>
+          <text x="665" y="40" fill="#ff6b7a" font-size="15" font-weight="800" text-anchor="middle">Llegaste tarde</text>
+          <rect x="600" y="115" width="130" height="30" rx="15" fill="rgba(255,255,255,.1)" stroke="rgba(255,255,255,.45)"/>
+          
+          <path d="M660 130 q8 -5 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0" stroke="#49e3ff" stroke-width="5" fill="none" filter="url(#tBrillo)" stroke-linecap="round" clip-path="url(#corte570)"/>
+          <clipPath id="corte570"><rect x="660" y="0" width="70" height="260"/></clipPath>
+          <text x="665" y="215" fill="#e9e3ff" font-size="14" font-weight="700" text-anchor="middle">Entrá cuando empieza</text>
+        </g>
+      </svg>
+      <ul class="claves">
+        <li><b>Las barras</b> son las notas que van. Vienen de la derecha y se cantan cuando llegan a la línea de "ahora".</li>
+        <li><b>La línea celeste</b> sos vos. Si queda arriba de la barra estás cantando alto; si queda abajo, estás cantando bajo.</li>
+        <li><b>La barra se pinta</b> cuando estás en la nota. Al final de cada una te dice ¡Perfecto!, ¡Bien! o Uy.</li>
+        <li><b>Si te perdés</b>, aparece la voz guía para que la sigas, y se va de a poco cuando vas bien.</li>
+      </ul>
+    </div>
+
+    <div class="cab-seccion">
+      <h2 class="titulo-seccion">Ejercicios</h2>
+      <div class="herramientas voz-base">
+        <span class="etiqueta">Tu voz</span>
+        <div class="segmentado" id="tipoVoz">
+          <button data-v="aguda">Aguda</button>
+          <button data-v="grave">Grave</button>
+        </div>
+        <div class="paso">
+          <button id="baseMenos" class="boton fantasma chico" title="Empezar más grave">−</button>
+          <span id="baseNombre">La</span>
+          <button id="baseMas" class="boton fantasma chico" title="Empezar más agudo">+</button>
+        </div>
+      </div>
+    </div>
+    <p class="ayuda margen">Los ejercicios empiezan en la nota que elegís y suben desde ahí. Si te quedan altos, tocá −. Después de la prueba de micrófono se acomoda solo a tu voz.</p>
+    <div id="listaEjercicios" class="grilla"></div>
+  </div>
 </section>
 
 <!-- ============================== ESCENARIO -->
@@ -73,6 +156,7 @@
   <div class="escena vidrio">
     <canvas id="lienzo"></canvas>
     <div id="aviso" class="aviso"></div>
+    <div id="consejo" class="consejo" hidden></div>
     <div id="pildoraGuia" class="pildora-guia" hidden>🎧 Te acompaño con la voz original</div>
     <div id="escucha" class="escucha" title="Lo que escucha el micrófono">
       <span class="onda"><i></i><i></i><i></i><i></i><i></i></span>
@@ -118,6 +202,16 @@
           <button data-v="nunca">Nunca</button>
         </div>
         <div class="medidor"><div id="nivelGuia"></div></div>
+      </div>
+      <div class="grupo-control">
+        <span class="etiqueta">Metrónomo <span id="pulso" class="pulso"></span></span>
+        <div class="paso metro">
+          <button id="metroOnOff" class="boton fantasma chico interruptor" title="Prender o apagar">🥁</button>
+          <button id="bpmMenos" class="boton fantasma chico">−</button>
+          <span id="bpm">80</span>
+          <button id="bpmMas" class="boton fantasma chico">+</button>
+          <button id="marcar" class="boton fantasma chico marcar" title="Tocá al ritmo de la canción 4 veces para que el metrónomo la siga">Marcar</button>
+        </div>
       </div>
       <button id="abrirAjustes" class="boton fantasma" title="Ajustes">⚙ Ajustes</button>
     </div>

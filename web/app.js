@@ -1,5 +1,7 @@
 import { detectarTono, volumenDb, hzAMidi, diferenciaOctava, nombreNotaLargo, SeguidorDeVoz, PisoDeRuido } from './afinacion.js';
 import { Entrenador, Puntaje } from './guia.js';
+import { EJERCICIOS, armarEjercicio, sintetizar } from './ejercicios.js';
+import { Metronomo } from './metronomo.js';
 
 const $ = (s) => document.querySelector(s);
 const api = async (ruta, opciones = {}) => {
@@ -169,6 +171,48 @@ $('#archivo').addEventListener('change', async (ev) => {
   ev.target.value = '';
 });
 
+// ================================================================ pestañas y ejercicios
+document.querySelector('.pestanas').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('.pestanas button').forEach((x) => x.classList.toggle('activa', x === b));
+  $('#vistaCanciones').hidden = b.dataset.v !== 'canciones';
+  $('#vistaEjercicios').hidden = b.dataset.v !== 'ejercicios';
+  localStorage.setItem('canto-pestana', b.dataset.v);
+  if (b.dataset.v === 'ejercicios') dibujarEjercicios();
+});
+let perfilVoz = { base: 57, tipo: 'aguda' };
+try { Object.assign(perfilVoz, JSON.parse(localStorage.getItem('canto-voz') || '{}')); } catch {}
+const guardarVoz = () => { localStorage.setItem('canto-voz', JSON.stringify(perfilVoz)); dibujarEjercicios(); };
+const mejoresEj = () => { try { return JSON.parse(localStorage.getItem('canto-ejercicios') || '{}'); } catch { return {}; } };
+function dibujarEjercicios() {
+  perfilVoz.base = limitar(Math.round(perfilVoz.base), 40, 69);
+  $('#baseNombre').textContent = nombreNotaLargo(perfilVoz.base);
+  document.querySelectorAll('#tipoVoz button').forEach((b) => b.classList.toggle('activo', b.dataset.v === perfilVoz.tipo));
+  const cont = $('#listaEjercicios'); cont.innerHTML = '';
+  const mejores = mejoresEj();
+  for (const ej of EJERCICIOS) {
+    const t = el('article', 'tarjeta vidrio ejercicio');
+    const portada = el('div', 'portada', ej.emoji);
+    portada.append(el('span', 'nivel', '●'.repeat(ej.nivel) + '○'.repeat(4 - ej.nivel)));
+    if (mejores[ej.id] != null) portada.append(Object.assign(el('span', 'mejor', `★ ${mejores[ej.id]}%`), { style: 'left:auto;right:8px' }));
+    const b = el('button', 'cantar', '▶'); b.onclick = () => abrirEjercicio(ej); portada.append(b);
+    const cuerpo = el('div', 'cuerpo');
+    cuerpo.append(el('strong', null, ej.titulo), el('span', 'aprende', ej.aprende), el('p', null, ej.consejo));
+    const acc = el('div', 'acciones-tarjeta'); acc.append(boton('Empezar', () => abrirEjercicio(ej), 'boton primario chico'));
+    cuerpo.append(acc);
+    t.append(portada, cuerpo); cont.append(t);
+  }
+}
+document.querySelector('#tipoVoz').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  perfilVoz.tipo = b.dataset.v; perfilVoz.base = b.dataset.v === 'grave' ? 45 : 57; guardarVoz();
+});
+$('#baseMenos').onclick = () => { perfilVoz.base--; guardarVoz(); };
+$('#baseMas').onclick = () => { perfilVoz.base++; guardarVoz(); };
+function abrirEjercicio(ej) {
+  abrir({ id: 'ej-' + ej.id, titulo: `${ej.emoji} ${ej.titulo}`, artista: ej.consejo, ejercicio: ej });
+}
+
 // ================================================================ audio
 let ctx = null, gMusica = null, gGuia = null;
 let fuentes = null, inicioCtx = 0, posicionPausa = 0, sonando = false;
@@ -177,6 +221,8 @@ let cancion = null, analisis = null, entrenador = null, puntaje = null, tono = 0
 let letra = null, lineas = [];
 let mic = null, analizador = null, muestraMic = null, latenciaMic = 0.02;
 const seguidor = new SeguidorDeVoz(), piso = new PisoDeRuido();
+const metro = new Metronomo();
+let gMetro = null, armado = null;
 const cfg = { modo: 'auto', maxGuia: 0.8, volMusica: 0.85, parlantes: false, exigencia: 'normal', sensibilidad: 55 };
 
 function asegurarAudio() {
@@ -184,8 +230,14 @@ function asegurarAudio() {
   ctx = new AudioContext({ latencyHint: 'interactive' });
   gMusica = ctx.createGain(); gMusica.gain.value = cfg.volMusica; gMusica.connect(ctx.destination);
   gGuia = ctx.createGain(); gGuia.gain.value = 0; gGuia.connect(ctx.destination);
+  gMetro = ctx.createGain(); gMetro.gain.value = 1; gMetro.connect(ctx.destination);
 }
 async function cargarTono(n) {
+  if (cancion?.ejercicio) {
+    armado = armarEjercicio(cancion.ejercicio, perfilVoz.base + n, metro.bpm);
+    analisis = armado.analisis;
+    return sintetizar(armado, ctx.sampleRate);
+  }
   const [m, v] = await Promise.all(['musica', 'voz'].map(async (p) => ctx.decodeAudioData(await (await api(`/api/canciones/${cancion.id}/audio/${p}/${n}`)).arrayBuffer())));
   return { musica: m, voz: v };
 }
@@ -205,6 +257,7 @@ function arrancar(desde) {
   m.onended = () => { if (fuentes && fuentes.m === m && sonando && posicion() >= dur - 0.3) terminar(); };
   fuentes = { m, v };
   inicioCtx = cuando; posicionPausa = desde; sonando = true;
+  metro.reiniciar(desde);
   $('#play').textContent = '❚❚';
 }
 function pararFuentes() { if (!fuentes) return; try { fuentes.m.stop(); fuentes.v.stop(); } catch {} fuentes = null; }
@@ -246,9 +299,22 @@ async function abrir(c) {
   $('#play').disabled = true;
   cargando('Cargando la canción…');
   window.scrollTo(0, 0);
+  $('#consejo').hidden = !c.ejercicio;
+  $('#marcar').hidden = !!c.ejercicio;
   try {
-    [analisis, buffers] = await Promise.all([api(`/api/canciones/${c.id}/analisis`).then((r) => r.json()), cargarTono(0)]);
-  } catch (e) { cargando(''); mostrarAviso('No pude cargar la canción: ' + e.message, 'mal', 8); return; }
+    if (c.ejercicio) {
+      metro.bpm = c.ejercicio.bpm; metro.activo = true; metro.ultimo = null;
+      buffers = await cargarTono(0);
+      metro.fase = 0;
+      $('#consejo').textContent = c.ejercicio.consejo;
+    } else {
+      const guardado = JSON.parse(localStorage.getItem('canto-metro-' + c.id) || 'null');
+      metro.activo = false; metro.ultimo = null;
+      if (guardado) { metro.bpm = guardado.bpm; metro.fase = guardado.fase; }
+      [analisis, buffers] = await Promise.all([api(`/api/canciones/${c.id}/analisis`).then((r) => r.json()), cargarTono(0)]);
+    }
+  } catch (e) { cargando(''); mostrarAviso('No pude cargar: ' + e.message, 'mal', 8); return; }
+  dibujarMetro();
   entrenador = new Entrenador(analisis, { exigencia: cfg.exigencia, parlantes: cfg.parlantes });
   puntaje = new Puntaje(analisis.notas);
   rangoNotas();
@@ -257,15 +323,16 @@ async function abrir(c) {
   $('#total').textContent = mmss(buffers.musica.duration);
   $('#play').disabled = false;
   cargando('');
-  mostrarAviso('Tocá ▶ para empezar', '', 4);
-  cargarLetra();
+  mostrarAviso(c.ejercicio ? 'Tocá ▶: primero suenan 4 golpes y la nota de inicio' : 'Tocá ▶ para empezar', '', 5);
+  if (c.ejercicio) { letra = armado.letra; prepararLineas(); } else cargarLetra();
 }
 
 $('#cerrar').onclick = () => {
   if (sonando) pausar();
   $('#escenario').hidden = true; $('#inicio').hidden = false; $('#panel').hidden = true;
-  buffers = null; cancion = null; analisis = null;
-  cargarLista();
+  const eraEjercicio = !!cancion?.ejercicio;
+  buffers = null; cancion = null; analisis = null; metro.activo = false;
+  if (eraEjercicio) dibujarEjercicios(); else cargarLista();
 };
 $('#play').onclick = async () => {
   if (!buffers) return;
@@ -293,11 +360,17 @@ function terminar() {
   $('#rOk').textContent = puntaje.ok; $('#rMal').textContent = puntaje.mal;
   $('#rRacha').textContent = puntaje.mejorRacha || 0; $('#rAyudas').textContent = entrenador.stats.ayudas;
   $('#rTono').textContent = `Versión: ${textoTono(tono).replace('medios', 'medios tonos')}${nombreTonalidad(tono) ? ` · ${nombreTonalidad(tono)}` : ''}`;
-  if (puntaje.porcentaje != null) guardarVersion(puntaje.porcentaje);
+  if (cancion.ejercicio) {
+    $('#rTono').textContent = pct >= 80 ? '¡Listo para el siguiente ejercicio!' : 'Probalo otra vez: cada vuelta sale mejor.';
+    const m = mejoresEj(); m[cancion.ejercicio.id] = Math.max(m[cancion.ejercicio.id] || 0, pct);
+    localStorage.setItem('canto-ejercicios', JSON.stringify(m));
+  } else if (puntaje.porcentaje != null) guardarVersion(puntaje.porcentaje);
+  actualizarBotonOtra();
   $('#resultado').hidden = false;
 }
 $('#otraVez').onclick = () => { $('#resultado').hidden = true; $('#play').click(); };
 $('#elegirOtra').onclick = () => { $('#resultado').hidden = true; $('#cerrar').click(); };
+const actualizarBotonOtra = () => ($('#elegirOtra').textContent = cancion?.ejercicio ? 'Elegir otro ejercicio' : 'Elegir otra canción');
 
 function actualizarMarcador() {
   if (!puntaje) return;
@@ -317,6 +390,7 @@ function nombreTonalidad(n) {
 }
 function textoCorto(n) { return n === 0 ? 'Original' : `${n > 0 ? '+' : '−'}${Math.abs(n)}`; }
 function dibujarVersiones() {
+  if (cancion?.ejercicio) { $('#versiones').hidden = true; return; }
   const vs = cancion?.versiones || {};
   const tonos = Object.keys(vs).map(Number);
   if (!tonos.includes(tono)) tonos.push(tono);
@@ -334,12 +408,19 @@ function dibujarVersiones() {
   }
 }
 async function guardarVersion(porcentaje = null) {
-  if (!cancion) return;
+  if (!cancion || cancion.ejercicio) return;
   try { const info = await json(`/api/canciones/${cancion.id}/version`, { tono, porcentaje }); cancion.versiones = info.versiones; } catch {}
   dibujarVersiones();
 }
 function textoTono(n) { if (n === 0) return 'Original'; const a = Math.abs(n); return `${n > 0 ? '+' : '−'}${a} ${a === 1 ? 'medio tono' : 'medios'}`; }
 function actualizarTono() {
+  if (cancion?.ejercicio) {
+    $('#tono').textContent = nombreNotaLargo(perfilVoz.base);
+    $('#tonalidad').textContent = 'nota de inicio';
+    $('#bajarTono').disabled = perfilVoz.base <= 40; $('#subirTono').disabled = perfilVoz.base >= 69;
+    $('#chipTono').hidden = true; dibujarVersiones();
+    return;
+  }
   $('#tono').textContent = textoTono(tono);
   $('#bajarTono').disabled = tono <= -7; $('#subirTono').disabled = tono >= 7;
   const nombre = nombreTonalidad(tono);
@@ -351,6 +432,14 @@ function actualizarTono() {
 }
 let cambiandoTono = false;
 async function cambiarTono(n) {
+  if (cancion?.ejercicio) {                       // en los ejercicios se mueve la nota de inicio
+    if (!buffers || cambiandoTono) return;
+    cambiandoTono = true;
+    perfilVoz.base = limitar(perfilVoz.base + (n - tono), 40, 69); localStorage.setItem('canto-voz', JSON.stringify(perfilVoz));
+    await cambiarBpm(0);
+    cambiandoTono = false; actualizarTono();
+    return;
+  }
   if (!buffers || cambiandoTono || n === tono || n < -7 || n > 7) return;
   cambiandoTono = true;
   $('#bajarTono').disabled = $('#subirTono').disabled = true;
@@ -402,6 +491,43 @@ $('#sensibilidad').oninput = (e) => (cfg.sensibilidad = +e.target.value);
 const margenDb = () => 4 + (100 - cfg.sensibilidad) * 0.16;
 const umbralDb = () => Math.max(-75, Math.min(-18, piso.piso + margenDb()));
 
+// ================================================================ metrónomo
+function dibujarMetro() {
+  $('#bpm').textContent = `${metro.bpm}`;
+  $('#metroOnOff').classList.toggle('prendido', metro.activo);
+  $('#metroOnOff').title = metro.activo ? 'Apagar el metrónomo' : 'Prender el metrónomo';
+}
+async function cambiarBpm(d) {
+  metro.bpm = limitar(metro.bpm + d, 40, 200); metro.ultimo = null;
+  dibujarMetro(); guardarMetro();
+  if (cancion?.ejercicio && buffers) {          // el ejercicio se vuelve a armar a la nueva velocidad
+    if (sonando) pausar();
+    posicionPausa = 0;
+    buffers = await cargarTono(tono);
+    entrenador = new Entrenador(analisis, { exigencia: cfg.exigencia, parlantes: cfg.parlantes }); entrenador.setTono(0);
+    puntaje = new Puntaje(analisis.notas); actualizarMarcador(); rangoNotas(); trazo = [];
+    letra = armado.letra; prepararLineas();
+    $('#total').textContent = mmss(buffers.musica.duration);
+    mostrarAviso(d ? `Velocidad: ${metro.bpm} golpes por minuto` : `Empieza en ${nombreNotaLargo(perfilVoz.base)}`, 'bien', 2.5);
+  }
+}
+const guardarMetro = () => { if (cancion && !cancion.ejercicio) localStorage.setItem('canto-metro-' + cancion.id, JSON.stringify({ bpm: metro.bpm, fase: metro.fase })); };
+$('#metroOnOff').onclick = () => { metro.activo = !metro.activo; metro.ultimo = null; dibujarMetro(); };
+$('#bpmMenos').onclick = () => cambiarBpm(-4);
+$('#bpmMas').onclick = () => cambiarBpm(4);
+$('#marcar').onclick = () => {
+  if (!sonando) { mostrarAviso('Dale ▶ y tocá "Marcar" 4 veces al ritmo de la canción', '', 4); return; }
+  if (metro.marcar(tiempoCancion())) { metro.activo = true; dibujarMetro(); guardarMetro(); mostrarAviso(`Metrónomo a ${metro.bpm} golpes por minuto`, 'bien', 2.5); }
+  else mostrarAviso('Seguí tocando al ritmo…', '', 1.5);
+};
+function dibujarPulso() {
+  const pul = $('#pulso');
+  if (!metro.activo || !sonando) { pul.className = 'pulso'; return; }
+  const s = tiempoCancion(), k = Math.floor((s - metro.fase) / metro.periodo);
+  const dentro = (s - metro.fase) / metro.periodo - k;
+  pul.className = 'pulso' + (dentro < 0.18 ? ' golpe' + (((k % 4) + 4) % 4 === 0 ? ' fuerte' : '') : '');
+}
+
 // ================================================================ prueba del micrófono
 let calibrando = false, tocarAlTerminar = false;
 function abrirCalibracion(despuesTocar = false) {
@@ -446,7 +572,11 @@ async function calibrar() {
   $('#sensibilidad').value = cfg.sensibilidad;
   localStorage.setItem('canto-mic', JSON.stringify({ sensibilidad: cfg.sensibilidad, fecha: Date.now() }));
   notas.sort((a, b) => a - b);
-  $('#notaCalib').textContent = nombreNotaLargo(notas[Math.floor(notas.length / 2)]);
+  const notaMedia = notas[Math.floor(notas.length / 2)];
+  $('#notaCalib').textContent = nombreNotaLargo(notaMedia);
+  // los ejercicios arrancan un poquito más abajo de tu nota cómoda
+  perfilVoz.base = limitar(Math.round(notaMedia) - 2, 40, 69); perfilVoz.tipo = notaMedia < 52 ? 'grave' : 'aguda';
+  localStorage.setItem('canto-voz', JSON.stringify(perfilVoz));
   $('#pasoCalib').textContent = '¡Te escucho bien! Esa es la nota que cantaste.';
   $('#empezarCalib').textContent = tocarAlTerminar ? 'A cantar' : 'Listo'; $('#empezarCalib').hidden = false;
   $('#empezarCalib').dataset.listo = '1';
@@ -479,15 +609,16 @@ async function cargarLetra(consulta) {
 }
 function prepararLineas() {
   const d = letra?.desfase || 0;
-  const crudas = (letra?.lineas || []).map(([t, txt]) => ({ t: t + d, txt }));
+  const crudas = (letra?.lineas || []).map(([t, txt, pal]) => ({ t: t + d, txt, pal }));
   lineas = [];
   for (let i = 0; i < crudas.length; i++) {
     const l = crudas[i];
     if (!l.txt) continue;
     const fin = i + 1 < crudas.length ? crudas[i + 1].t : l.t + 6;
-    lineas.push({ ...l, fin: Math.min(fin, l.t + 12), palabras: null });
+    lineas.push({ t: l.t, txt: l.txt, fin: Math.min(fin, l.t + 12), palabras: l.pal ? l.pal.map((p) => ({ ...p, a: p.a + d, b: p.b + d })) : null });
   }
   $('#desfaseLetra').textContent = `${(letra?.desfase || 0) >= 0 ? '+' : ''}${(letra?.desfase || 0).toFixed(2).replace('.', ',')} s`;
+  if (letra?.fuente === 'ejercicio') { $('#estadoLetra').textContent = 'En los ejercicios, abajo ves el nombre de cada nota.'; lineaMostrada = -2; dibujarLetra(true); return; }
   $('#estadoLetra').textContent = letra?.estado === 'ok' ? `Letra de LRCLIB${letra.cancion ? `: ${letra.artista || ''} – ${letra.cancion}` : ''}.`
     : letra?.estado === 'sin_conexion' ? 'No pude buscar la letra (¿hay internet?).' : 'No encontré la letra. Probá buscarla con otro nombre.';
   lineaMostrada = -2;
@@ -550,7 +681,7 @@ $('#formLetra').addEventListener('submit', (e) => { e.preventDefault(); const q 
 
 // ================================================================ escuchar y comparar
 const MENSAJES = {
-  bien: ['¡Muy bien!', 'bien'], arriba: ['Más arriba ↑', 'mal'], abajo: ['Más abajo ↓', 'mal'],
+  bien: ['¡Muy bien!', 'bien'], arriba: ['Estás bajo: subí un poquito ↑', 'mal'], abajo: ['Estás alto: bajá un poquito ↓', 'mal'],
   entra: ['¡Entrá! Ahora va la voz', 'mal'], fuera: ['Acá no va voz', 'mal'],
   adelantada: ['Vas antes del tiempo', 'mal'], atrasada: ['Vas después del tiempo', 'mal'],
 };
@@ -597,6 +728,7 @@ function bucle() {
     if (calibrando && voz.canta) $('#notaCalib').textContent = nombreNotaLargo(voz.midi);
   }
   dibujarEscucha(voz);
+  dibujarPulso();
   vozAhora = null;
   if (sonando && entrenador && buffers) {
     const t = tiempoCancion();
@@ -608,9 +740,12 @@ function bucle() {
     $('#pildoraGuia').hidden = !(cfg.modo === 'auto' && guia > 0.25);
 
     for (const ev of puntaje.actualizar(t, dt, voz, TOL[cfg.exigencia])) {
-      popups.push({ t0: ahora, nota: ev.nota, tipo: ev.tipo });
+      popups.push({ t0: ahora, nota: ev.nota, tipo: ev.tipo, extra: ev.tarde ? 'tarde' : ev.temprano ? 'antes' : '' });
+      if (ev.tarde) mostrarAviso('Llegaste tarde: entrá cuando empieza la barra', 'mal', 2.2);
+      else if (ev.temprano) mostrarAviso('Te adelantaste: esperá a que llegue la barra', 'mal', 2.2);
       actualizarMarcador();
     }
+    if (metro.activo) metro.programar(ctx, gMetro, posicion(), (s) => inicioCtx + (s - posicionPausa));
     if (voz.canta) {
       const ref = notaCerca(t) ?? r.objetivo;
       const m = ref == null ? voz.midi : ref + diferenciaOctava(voz.midi, ref);
@@ -786,10 +921,12 @@ function dibujar() {
     const k = (ahora - p.t0) / 1.1;
     g.globalAlpha = 1 - k;
     g.fillStyle = COLORES[p.tipo];
-    g.fillText(TEXTOS[p.tipo], limitar(xDe(p.nota.b), 40, W - 40), yDe(p.nota.m + tono) - alto - 6 - k * 26);
+    const texto = TEXTOS[p.tipo] + (p.extra === 'tarde' ? ' · tarde' : p.extra === 'antes' ? ' · antes' : '');
+    g.fillText(texto, limitar(xDe(p.nota.b), 60, W - 60), yDe(p.nota.m + tono) - alto - 6 - k * 26);
   }
   g.globalAlpha = 1;
 }
 requestAnimationFrame(dibujar);
 
 cargarLista();
+if (localStorage.getItem('canto-pestana') === 'ejercicios') document.querySelector('.pestanas [data-v=ejercicios]').click(); else dibujarEjercicios();

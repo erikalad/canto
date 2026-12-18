@@ -14,6 +14,8 @@ Karaoke que te acompaña: pegás un link de YouTube, Canto le saca la voz a la c
 - **Notas como en los juegos de karaoke** (al estilo SingStar o UltraStar): la melodía pasa como barras de derecha a izquierda, tu voz es una estela celeste, y la parte de cada nota que acertás se pinta. Cada nota queda como perfecta, bien o fallada.
 - **Puntaje en vivo:** % de notas acertadas, cuántas acertaste y fallaste, y tu racha. Al final, un resumen con estrellas.
 - **Letra karaoke** abajo, que se va pintando al ritmo de la voz. Sale de [LRCLIB](https://lrclib.net), una base libre de letras sincronizadas, y se acomoda sola si el video tiene una intro más larga. Si una canción no está, se canta igual sin letra y en Ajustes podés buscarla con otro nombre o correrla unos segundos.
+- **Ejercicios para afinar:** 7 ejercicios fáciles (sostener una nota, entrar a tiempo, medio tono arriba y abajo, escalas cortas, saltitos) que arrancan en tu nota cómoda, con una explicación de cómo leer la pantalla y avisos de "estás alto", "estás bajo" o "llegaste tarde".
+- **Metrónomo:** con velocidad ajustable. En los ejercicios va prendido; en las canciones tocás "Marcar" 4 veces al ritmo y te sigue.
 - **Tonalidad:** detecta la tonalidad original (por ejemplo, *La menor*), te dice en cuál queda cada versión que probás y guarda tu mejor % en cada una.
 - También podés **subir un archivo de audio** (mp3, m4a, etc.) si YouTube no deja bajar alguna canción.
 

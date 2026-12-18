@@ -87,7 +87,7 @@ body {
 .anillo circle { fill: none; stroke-width: 6; }
 .anillo .pista { stroke: rgba(255, 255, 255, .1); }
 .anillo .arco { stroke: url(#degradeArco); stroke: var(--verde); stroke-linecap: round; stroke-dasharray: 169.6; stroke-dashoffset: 169.6; transition: stroke-dashoffset .5s, stroke .5s; }
-.anillo span { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 800; font-size: 17px; }
+.anillo span { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 800; font-size: 15px; letter-spacing: -.02em; }
 .conteos { display: flex; gap: 8px; }
 .chip { padding: 7px 12px; border-radius: 999px; background: var(--vidrio); border: 1px solid var(--vidrio-borde); font-size: 15px; white-space: nowrap; }
 .chip.ok b { color: var(--verde); } .chip.mal b { color: var(--rojo); } .chip.racha b { color: var(--oro); }
@@ -228,3 +228,28 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: none; b
 .pasos .barrita { flex: 1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; }
 .pasos .barrita div { height: 100%; background: var(--degrade); transition: width .6s; }
 @media (max-width: 760px) { .filtro { width: 150px; } }
+
+/* pestañas */
+.pestanas { display: flex; justify-content: center; gap: 6px; margin: -24px auto 28px; padding: 4px; width: fit-content; border-radius: 999px; background: var(--vidrio); border: 1px solid var(--vidrio-borde); }
+.pestanas button { font: inherit; font-weight: 700; font-size: 15px; padding: 10px 20px; border-radius: 999px; border: none; background: none; color: var(--tenue); cursor: pointer; }
+.pestanas button.activa { background: var(--degrade); color: #2a0716; }
+.hero.chico .logo { font-size: clamp(48px, 7vw, 76px); }
+.tutorial { padding: 24px 26px; margin-bottom: 36px; }
+.dibujo-tutorial { width: 100%; height: auto; display: block; margin: 6px 0 14px; font-family: Inter, system-ui, sans-serif; }
+.claves { margin: 0; padding-left: 20px; display: grid; gap: 8px; color: var(--tenue); line-height: 1.45; }
+.claves b { color: var(--texto); }
+.voz-base { align-items: center; }
+.margen { margin: -8px 0 18px; }
+.ejercicio .portada { aspect-ratio: auto; height: 120px; font-size: 54px; }
+.nivel { position: absolute; left: 10px; top: 10px; font-size: 12px; font-weight: 800; padding: 4px 9px; border-radius: 999px; background: rgba(0, 0, 0, .45); }
+.ejercicio .aprende { font-size: 13px; color: var(--cian); font-weight: 600; }
+.ejercicio p { margin: 0; font-size: 14px; color: var(--tenue); line-height: 1.4; }
+/* metrónomo */
+.metro .boton { width: 34px; height: 34px; }
+.metro .marcar { width: auto; padding: 0 10px; font-size: 13px; }
+.metro span#bpm { min-width: 44px; }
+.interruptor.prendido { background: var(--degrade); border: none; }
+.pulso { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .15); margin-left: 6px; vertical-align: middle; transition: background .05s; }
+.pulso.golpe { background: var(--naranja); box-shadow: 0 0 10px var(--naranja); }
+.pulso.golpe.fuerte { background: var(--rosa); box-shadow: 0 0 14px var(--rosa); }
+.consejo { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; background: rgba(0, 0, 0, .4); border: 1px solid var(--vidrio-borde); font-size: 14px; font-weight: 600; max-width: 60%; text-align: center; }

@@ -213,14 +213,14 @@ export class Entrenador {
 // perfecta, bien o fallada según cuánto tiempo estuviste en la nota.
 export class Puntaje {
   constructor(notas) {
-    this.notas = (notas || []).map(([a, b, m]) => ({ a, b, m, total: 0, hit: 0, res: null, relleno: [] }));
+    this.notas = (notas || []).map(([a, b, m]) => ({ a, b, m, total: 0, hit: 0, res: null, relleno: [], primero: null, antes: false }));
     this.tono = 0;
     this.reiniciar(0);
   }
 
   reiniciar(desde = 0) {
     for (const n of this.notas) {
-      if (n.b > desde) { n.total = 0; n.hit = 0; n.res = null; n.relleno = []; }
+      if (n.b > desde) { n.total = 0; n.hit = 0; n.res = null; n.relleno = []; n.primero = null; n.antes = false; }
     }
     this.racha = 0;
     this.mejorRacha = this.mejorRacha || 0;
@@ -252,7 +252,8 @@ export class Puntaje {
           const r = n.hit / Math.max(n.total, 0.05);
           n.res = r >= 0.8 ? 'perfecta' : r >= 0.45 ? 'bien' : 'mal';
           if (n.res === 'mal') this.racha = 0; else { this.racha++; this.mejorRacha = Math.max(this.mejorRacha, this.racha); }
-          eventos.push({ tipo: n.res, nota: n });
+          const tarde = n.res !== 'mal' && n.primero != null && n.primero - n.a > 0.3 && n.b - n.a > 0.5;
+          eventos.push({ tipo: n.res, nota: n, tarde, temprano: n.antes });
         } else n.res = 'saltada';
       }
       this.i++;
@@ -268,10 +269,21 @@ export class Puntaje {
         const n = N[k];
         if (!n.res && ((n.a - 0.08 <= t && t < n.b) || (n.a <= t - 0.2 && t - 0.2 < n.b))) candidatas.push(n);
       }
+      // ¿ya está cantando la nota que viene antes de que empiece? (se adelantó)
+      for (let k = this.i; k < N.length && N[k].a - 0.45 <= t; k++) {
+        const n = N[k];
+        if (t < n.a - 0.15 && !n.antes) {
+          const prev = N[k - 1];
+          const sigueAnterior = prev && t < prev.b + 0.05;
+          const d = voz.midi - (n.m + this.tono), e = d - 12 * Math.round(d / 12);
+          if (!sigueAnterior && Math.abs(e) <= tol) n.antes = true;
+        }
+      }
       for (const n of candidatas) {
         const d = voz.midi - (n.m + this.tono);
         const e = d - 12 * Math.round(d / 12);
         if (Math.abs(e) <= tol + 0.2) {
+          if (n.primero == null) n.primero = t;
           n.hit = Math.min(n.hit + dt, Math.max(n.total, dt));
           const ta = Math.max(n.a, Math.min(t, n.b));
           const ult = n.relleno[n.relleno.length - 1];
