@@ -37,11 +37,12 @@ else
 fi
 
 # En Mac: crear el ícono de Canto (doble clic y se abre sin esta ventana)
-if [ "$(uname)" = "Darwin" ] && [ ! -d "$HOME/Applications/Canto.app" ]; then
+if [ "$(uname)" = "Darwin" ] && ! grep -qs "lanzador v2" "$HOME/Applications/Canto.app/Contents/MacOS/Canto"; then
   bash app/crear-app-mac.sh || true
   echo ""
   echo "  A partir de ahora abrí Canto con el ícono del Escritorio (o desde Aplicaciones)."
   echo ""
 fi
 
+echo "  (Si algo falla, el detalle queda en el archivo canto.log de esta carpeta.)"
 .venv/bin/python -m canto.servidor

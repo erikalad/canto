@@ -1,3 +1,4 @@
+# Canto: lo que hay que instalar (si cambia este archivo, el ícono vuelve a instalar solo)
 torch
 demucs>=4.1
 yt-dlp[default]

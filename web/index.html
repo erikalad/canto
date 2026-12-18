@@ -9,6 +9,7 @@
 </head>
 <body>
 <div class="fondo" aria-hidden="true"><i></i><i></i><i></i></div>
+<div id="conexion" class="aviso-fijo" role="alert" hidden><b></b><span></span></div>
 
 <!-- ============================== INICIO -->
 <section id="inicio">
@@ -16,6 +17,11 @@
     <button data-v="canciones" class="activa">🎤 Canciones</button>
     <button data-v="ejercicios">🎯 Ejercicios para afinar</button>
   </nav>
+  <div id="salud" class="salud vidrio" role="alert" hidden>
+    <b>⚠️ A Canto le falta algo en esta compu</b>
+    <ul></ul>
+    <p>Para arreglarlo: cerrá Canto, abrí la carpeta <b>canto</b> y hacé doble clic en <b>iniciar.command</b>. Se reinstala solo (puede tardar unos minutos). Si sigue igual, mandame el archivo <b>canto.log</b> de esa carpeta.</p>
+  </div>
   <div id="vistaCanciones">
   <header class="hero">
     <h1 class="logo">Canto</h1>

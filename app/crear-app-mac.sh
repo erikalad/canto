@@ -20,7 +20,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>10.13</string>
 </dict></plist>
 PLIST
-python3 - "$CARPETA" "$APP/Contents/MacOS/Canto" "$CARPETA/app/abrir-mac.sh" <<'PY' 2>/dev/null || sed "s|__CARPETA__|$CARPETA|" "$CARPETA/app/abrir-mac.sh" > "$APP/Contents/MacOS/Canto"
+python3 - "$CARPETA" "$APP/Contents/MacOS/Canto" "$CARPETA/app/lanzador-mac.sh" <<'PY' 2>/dev/null || sed "s|__CARPETA__|$CARPETA|" "$CARPETA/app/lanzador-mac.sh" > "$APP/Contents/MacOS/Canto"
 import sys
 carpeta, destino, plantilla = sys.argv[1:4]
 open(destino, "w").write(open(plantilla).read().replace("__CARPETA__", carpeta.replace('"', '\\"')))

@@ -225,6 +225,8 @@ def procesar(cid, url=None, archivo=None):
             pass
         guardar_info(cid, estado="lista", progreso=100)
     except Exception as e:
+        import logging, traceback
+        logging.getLogger("canto").error("Falló la canción %s: %s\n%s", cid, e, traceback.format_exc()[-2500:])
         guardar_info(cid, estado="error", error=_explicar(e))
     finally:
         for p in list(d.glob("original.*")) + [d / "mezcla.wav"]:
@@ -344,3 +346,16 @@ def guardar_desfase(cid, desfase):
 
 def borrar(cid):
     shutil.rmtree(carpeta(cid), ignore_errors=True)
+
+
+if __name__ == "__main__":
+    # El servidor corre cada canción en un proceso aparte: si algo se cae feo, la app sigue andando.
+    import argparse
+    from .registro import preparar
+    preparar()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--id", required=True)
+    ap.add_argument("--url")
+    ap.add_argument("--archivo")
+    a = ap.parse_args()
+    procesar(a.id, url=a.url, archivo=a.archivo)

@@ -2,6 +2,7 @@
 import os
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -18,6 +19,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import procesar as P
+from .registro import compu, preparar
+
+log = preparar()
 
 WEB = P.RAIZ / "web"
 PUERTO = int(os.environ.get("CANTO_PUERTO", os.environ.get("PORT", "8765")))
@@ -38,30 +42,80 @@ class Pedido(BaseModel):
     url: str
 
 
-_ultimo_latido = [time.time()]
+_ultimo_latido = [time.monotonic()]
 _trabajando = [0]
+_salud = {"estado": "revisando", "problemas": [], "compu": ""}
 
 
 @app.get("/api/latido")
 def latido():
-    _ultimo_latido[0] = time.time()
+    _ultimo_latido[0] = time.monotonic()
     return {"ok": True}
 
 
-def _procesar(*a, **k):
-    _trabajando[0] += 1
+@app.get("/api/salud")
+def salud():
+    return _salud
+
+
+def _revisar_salud():
+    """Al arrancar revisa (en otro proceso) que esté todo instalado, para avisar en la pantalla qué falta."""
+    import json as _json
+    _salud["compu"] = compu()
     try:
-        P.procesar(*a, **k)
+        r = subprocess.run([sys.executable, "-m", "canto.chequeo"], capture_output=True, text=True,
+                           timeout=600, cwd=str(P.RAIZ))
+        res = _json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception as e:  # noqa: BLE001
+        res = [{"nombre": "la revisión de Canto", "ok": False, "detalle": str(e)[:200]}]
+    _salud["problemas"] = [x for x in res if not x["ok"]]
+    _salud["estado"] = "listo"
+    for x in res:
+        (log.info if x["ok"] else log.error)("Chequeo · %s: %s %s", x["nombre"], "ok" if x["ok"] else "FALTA", x["detalle"])
+
+
+def _procesar(cid, url=None, archivo=None):
+    """Cada canción se prepara en un proceso aparte: si algo se cae feo, el servidor sigue andando."""
+    _trabajando[0] += 1
+    cmd = [sys.executable, "-m", "canto.procesar", "--id", cid]
+    if url:
+        cmd += ["--url", url]
+    if archivo:
+        cmd += ["--archivo", archivo]
+    log.info("Preparando %s (%s)", cid, url or archivo)
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(P.RAIZ))
+        if r.stderr.strip():
+            log.warning("Salida de la preparación %s:\n%s", cid, r.stderr.strip()[-4000:])
+        info = P.leer_info(cid)
+        if r.returncode != 0 and info.get("estado") not in ("lista", "error"):
+            motivo = f"señal {-r.returncode}" if r.returncode < 0 else f"código {r.returncode}"
+            log.error("La preparación de %s se cerró de golpe (%s)", cid, motivo)
+            P.guardar_info(cid, estado="error", error=(
+                "El programa que prepara la canción se cerró de golpe en esta compu. "
+                "Cerrá Canto, abrí iniciar.command (en la carpeta canto) para reinstalar y probá de nuevo. "
+                "Si vuelve a pasar, mandame el archivo canto.log de la carpeta canto."))
+        else:
+            log.info("Terminó %s: %s", cid, info.get("estado"))
+    except Exception:  # noqa: BLE001
+        log.exception("No pude preparar %s", cid)
+        P.guardar_info(cid, estado="error", error="No pude empezar a preparar la canción. Probá de nuevo.")
     finally:
         _trabajando[0] -= 1
 
 
 def _vigilar_apagado():
-    """Abierto como app: si se cierra la ventana (sin latidos por 2 minutos) y no
-    se está preparando ninguna canción, el programa se cierra solo."""
+    """Abierto como app: si se cerró la ventana (sin latidos por 10 minutos) y no se está
+    preparando ninguna canción, el programa se cierra solo. Si la compu se durmió, no cuenta."""
+    antes = time.monotonic()
     while True:
         time.sleep(15)
-        if _trabajando[0] == 0 and time.time() - _ultimo_latido[0] > 120:
+        ahora = time.monotonic()
+        if ahora - antes > 60:          # la compu estuvo dormida: le damos tiempo a la ventana para volver
+            _ultimo_latido[0] = ahora
+        antes = ahora
+        if _trabajando[0] == 0 and ahora - _ultimo_latido[0] > 600:
+            log.info("Me apago solo: la ventana de Canto lleva 10 minutos cerrada.")
             os._exit(0)
 
 
@@ -86,30 +140,16 @@ def buscar(q: str):
     q = q.strip()[:120]
     if not q:
         return []
-    import yt_dlp
+    import json as _json
     try:
-        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True,
-                               "skip_download": True}) as ydl:
-            res = ydl.extract_info(f"ytsearch10:{q}", download=False)
-    except Exception:
+        r = subprocess.run([sys.executable, "-m", "canto.buscar", q], capture_output=True, text=True,
+                           timeout=60, cwd=str(P.RAIZ))
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr.strip()[-500:] or f"código {r.returncode}")
+        return _json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception as e:  # noqa: BLE001
+        log.warning("Falló la búsqueda %r: %s", q, e)
         raise HTTPException(502, "No pude buscar en YouTube ahora. Probá de nuevo o pegá el link.")
-    salida = []
-    for e in res.get("entries") or []:
-        vid = e.get("id")
-        if not vid or not re.fullmatch(r"[\w-]{6,20}", vid):
-            continue
-        dur = e.get("duration")
-        if dur and dur > 15 * 60:
-            continue
-        salida.append({
-            "id": vid,
-            "titulo": e.get("title") or "",
-            "canal": e.get("channel") or e.get("uploader") or "",
-            "duracion": dur,
-            "miniatura": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
-            "url": f"https://www.youtube.com/watch?v={vid}",
-        })
-    return salida
 
 
 @app.post("/api/canciones/archivo")
@@ -255,12 +295,19 @@ def main():
             P.guardar_info(info["id"], estado="error",
                            error="Se cerró el programa mientras se preparaba. Tocá Reintentar.")
     direccion = f"http://localhost:{PUERTO}"
+    log.info("Canto arrancó en %s · %s", direccion, compu())
+    threading.Thread(target=_revisar_salud, daemon=True).start()
     print(f"\n  🎤 Canto está andando en {direccion}\n  Para cerrarlo, cerrá esta ventana.\n", flush=True)
     if os.environ.get("CANTO_SIN_NAVEGADOR") != "1":
         threading.Timer(1.5, lambda: webbrowser.open(direccion)).start()
     if os.environ.get("CANTO_AUTOAPAGAR") == "1":
         threading.Thread(target=_vigilar_apagado, daemon=True).start()
-    uvicorn.run(app, host=HOST, port=PUERTO, log_level="warning")
+    try:
+        uvicorn.run(app, host=HOST, port=PUERTO, log_level="warning")
+    except BaseException as e:  # noqa: BLE001
+        log.exception("El servidor se cerró: %s", e)
+        raise
+    log.info("Canto se cerró.")
 
 
 if __name__ == "__main__":

@@ -4,8 +4,11 @@ import { EJERCICIOS, CANCIONES, CATEGORIAS, armarEjercicio, sintetizar, sintetiz
 import { Metronomo } from './metronomo.js';
 
 const $ = (s) => document.querySelector(s);
+const SIN_CONEXION = 'Se cortó la conexión con el programa de Canto en esta compu. Si no vuelve solo en unos segundos, cerrá esta ventana y abrí Canto de nuevo con el ícono.';
 const api = async (ruta, opciones = {}) => {
-  const r = await fetch(ruta, opciones);
+  let r;
+  try { r = await fetch(ruta, opciones); } catch { marcarConexion(false); throw new Error(SIN_CONEXION); }
+  marcarConexion(true);
   if (!r.ok) {
     let msj = 'Algo falló';
     try { msj = (await r.json()).detail || msj; } catch {}
@@ -17,9 +20,42 @@ const json = (ruta, cuerpo) => api(ruta, { method: 'POST', headers: { 'Content-T
 const mmss = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const limitar = (x, a, b) => Math.max(a, Math.min(b, x));
 
-// Avisamos al programa que la página sigue abierta (si se cierra, se apaga solo).
-setInterval(() => fetch('/api/latido').catch(() => {}), 15000);
-fetch('/api/latido').catch(() => {});
+// Avisamos al programa que la página sigue abierta (si se cierra, se apaga solo) y vigilamos la conexión.
+let conectado = true, desdeCorte = 0;
+function marcarConexion(ok) {
+  if (ok === conectado) return;
+  conectado = ok;
+  const b = document.querySelector('#conexion');
+  if (!b) return;
+  if (!ok) { desdeCorte = performance.now(); b.querySelector('b').textContent = 'Reconectando con Canto…'; b.querySelector('span').textContent = 'El programa de Canto no responde en esta compu. Estoy probando de nuevo.'; }
+  b.hidden = ok;
+  if (ok) { cargarLista?.(); revisarSalud(); }
+}
+async function latir() {
+  try { const r = await fetch('/api/latido', { cache: 'no-store' }); marcarConexion(r.ok); } catch { marcarConexion(false); }
+  if (!conectado && performance.now() - desdeCorte > 12000) {
+    const b = document.querySelector('#conexion');
+    b.querySelector('b').textContent = 'Canto se cerró en esta compu';
+    b.querySelector('span').textContent = 'Cerrá esta ventana y abrí Canto de nuevo con el ícono. Si vuelve a pasar, mandame el archivo canto.log que está en la carpeta canto.';
+  }
+  setTimeout(latir, conectado ? 15000 : 2000);
+}
+latir();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) fetch('/api/latido').then((r) => marcarConexion(r.ok)).catch(() => marcarConexion(false)); });
+
+// Al abrir, el programa revisa si en esta compu está todo instalado; si falta algo, lo decimos claro.
+async function revisarSalud(vuelta = 0) {
+  let s;
+  try { s = await (await fetch('/api/salud', { cache: 'no-store' })).json(); } catch { return; }
+  if (s.estado !== 'listo') { if (vuelta < 120) setTimeout(() => revisarSalud(vuelta + 1), 3000); return; }
+  const caja = document.querySelector('#salud');
+  if (!caja) return;
+  caja.hidden = !s.problemas.length;
+  if (!s.problemas.length) return;
+  const lista = caja.querySelector('ul'); lista.innerHTML = '';
+  for (const p of s.problemas) { const li = document.createElement('li'); li.textContent = `${p.nombre}: ${p.detalle}`; lista.append(li); }
+}
+revisarSalud();
 
 // ================================================================ biblioteca
 let canciones = [];
