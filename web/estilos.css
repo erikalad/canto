@@ -253,3 +253,11 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: none; b
 .pulso.golpe { background: var(--naranja); box-shadow: 0 0 10px var(--naranja); }
 .pulso.golpe.fuerte { background: var(--rosa); box-shadow: 0 0 14px var(--rosa); }
 .consejo { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; background: rgba(0, 0, 0, .4); border: 1px solid var(--vidrio-borde); font-size: 14px; font-weight: 600; max-width: 60%; text-align: center; }
+
+.categorias { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 22px; }
+.chip-cat { font: inherit; font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--vidrio-borde); background: var(--vidrio); color: var(--tenue); cursor: pointer; }
+.chip-cat.activa { background: rgba(255, 77, 157, .18); border-color: var(--rosa); color: var(--texto); }
+.titulo-grupo { font-size: 19px; margin: 30px 0 14px; }
+.titulo-grupo .ayuda { font-weight: 500; }
+.cancion-ej .portada { background: linear-gradient(135deg, #1e3a8a, #7c3aed 55%, #db2777); }
+#listaEjercicios .grilla { margin-bottom: 8px; }

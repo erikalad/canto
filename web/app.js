@@ -1,6 +1,6 @@
 import { detectarTono, volumenDb, hzAMidi, diferenciaOctava, nombreNotaLargo, SeguidorDeVoz, PisoDeRuido } from './afinacion.js';
 import { Entrenador, Puntaje } from './guia.js';
-import { EJERCICIOS, armarEjercicio, sintetizar } from './ejercicios.js';
+import { EJERCICIOS, CANCIONES, CATEGORIAS, armarEjercicio, sintetizar, sintetizarVoz, segundaVoz } from './ejercicios.js';
 import { Metronomo } from './metronomo.js';
 
 const $ = (s) => document.querySelector(s);
@@ -184,23 +184,44 @@ let perfilVoz = { base: 57, tipo: 'aguda' };
 try { Object.assign(perfilVoz, JSON.parse(localStorage.getItem('canto-voz') || '{}')); } catch {}
 const guardarVoz = () => { localStorage.setItem('canto-voz', JSON.stringify(perfilVoz)); dibujarEjercicios(); };
 const mejoresEj = () => { try { return JSON.parse(localStorage.getItem('canto-ejercicios') || '{}'); } catch { return {}; } };
+let categoria = localStorage.getItem('canto-categoria') || 'todos';
+function tarjetaEjercicio(ej, mejores) {
+  const t = el('article', 'tarjeta vidrio ejercicio' + (ej.lineas ? ' cancion-ej' : ''));
+  const portada = el('div', 'portada', ej.emoji);
+  portada.append(el('span', 'nivel', '●'.repeat(ej.nivel) + '○'.repeat(5 - ej.nivel)));
+  if (mejores[ej.id] != null) portada.append(Object.assign(el('span', 'mejor', `★ ${mejores[ej.id]}%`), { style: 'left:auto;right:8px' }));
+  const b = el('button', 'cantar', '▶'); b.onclick = () => abrirEjercicio(ej); portada.append(b);
+  const cuerpo = el('div', 'cuerpo');
+  cuerpo.append(el('strong', null, ej.titulo), el('span', 'aprende', ej.aprende), el('p', null, ej.consejo));
+  const acc = el('div', 'acciones-tarjeta'); acc.append(boton(ej.lineas ? 'Cantar a dúo' : 'Empezar', () => abrirEjercicio(ej), 'boton primario chico'));
+  cuerpo.append(acc);
+  t.append(portada, cuerpo);
+  return t;
+}
 function dibujarEjercicios() {
   perfilVoz.base = limitar(Math.round(perfilVoz.base), 40, 69);
   $('#baseNombre').textContent = nombreNotaLargo(perfilVoz.base);
   document.querySelectorAll('#tipoVoz button').forEach((b) => b.classList.toggle('activo', b.dataset.v === perfilVoz.tipo));
+  // chips de categorías
+  const chips = $('#categorias'); chips.innerHTML = '';
+  for (const c of [{ id: 'todos', nombre: 'Todos', emoji: '✨' }, ...CATEGORIAS]) {
+    const b = el('button', 'chip-cat' + (c.id === categoria ? ' activa' : ''), `${c.emoji} ${c.nombre}`);
+    b.onclick = () => { categoria = c.id; localStorage.setItem('canto-categoria', c.id); dibujarEjercicios(); };
+    chips.append(b);
+  }
   const cont = $('#listaEjercicios'); cont.innerHTML = '';
   const mejores = mejoresEj();
-  for (const ej of EJERCICIOS) {
-    const t = el('article', 'tarjeta vidrio ejercicio');
-    const portada = el('div', 'portada', ej.emoji);
-    portada.append(el('span', 'nivel', '●'.repeat(ej.nivel) + '○'.repeat(4 - ej.nivel)));
-    if (mejores[ej.id] != null) portada.append(Object.assign(el('span', 'mejor', `★ ${mejores[ej.id]}%`), { style: 'left:auto;right:8px' }));
-    const b = el('button', 'cantar', '▶'); b.onclick = () => abrirEjercicio(ej); portada.append(b);
-    const cuerpo = el('div', 'cuerpo');
-    cuerpo.append(el('strong', null, ej.titulo), el('span', 'aprende', ej.aprende), el('p', null, ej.consejo));
-    const acc = el('div', 'acciones-tarjeta'); acc.append(boton('Empezar', () => abrirEjercicio(ej), 'boton primario chico'));
-    cuerpo.append(acc);
-    t.append(portada, cuerpo); cont.append(t);
+  const todos = [...EJERCICIOS, ...CANCIONES];
+  for (const c of CATEGORIAS) {
+    if (categoria !== 'todos' && categoria !== c.id) continue;
+    const lista = todos.filter((e) => e.cat === c.id).sort((a, b) => a.nivel - b.nivel);
+    if (!lista.length) continue;
+    const titulo = el('h3', 'titulo-grupo', `${c.emoji} ${c.nombre}`);
+    if (c.id === 'dosvoces') titulo.append(el('span', 'ayuda', ' · vos cantás la melodía y la segunda voz suena junto a vos. También podés ponerle segunda voz a tus canciones desde la pantalla de canto.'));
+    cont.append(titulo);
+    const grilla = el('div', 'grilla');
+    for (const ej of lista) grilla.append(tarjetaEjercicio(ej, mejores));
+    cont.append(grilla);
   }
 }
 document.querySelector('#tipoVoz').addEventListener('click', (e) => {
@@ -222,8 +243,9 @@ let letra = null, lineas = [];
 let mic = null, analizador = null, muestraMic = null, latenciaMic = 0.02;
 const seguidor = new SeguidorDeVoz(), piso = new PisoDeRuido();
 const metro = new Metronomo();
-let gMetro = null, armado = null;
-const cfg = { modo: 'auto', maxGuia: 0.8, volMusica: 0.85, parlantes: false, exigencia: 'normal', sensibilidad: 55 };
+let gMetro = null, armado = null, gSegunda = null;
+let modoSegunda = 'no', bufferSegunda = null, notasSegunda = null, claveSegunda = '';
+const cfg = { volSegunda: 0.7, modo: 'auto', maxGuia: 0.8, volMusica: 0.85, parlantes: false, exigencia: 'normal', sensibilidad: 55 };
 
 function asegurarAudio() {
   if (ctx) return;
@@ -231,6 +253,7 @@ function asegurarAudio() {
   gMusica = ctx.createGain(); gMusica.gain.value = cfg.volMusica; gMusica.connect(ctx.destination);
   gGuia = ctx.createGain(); gGuia.gain.value = 0; gGuia.connect(ctx.destination);
   gMetro = ctx.createGain(); gMetro.gain.value = 1; gMetro.connect(ctx.destination);
+  gSegunda = ctx.createGain(); gSegunda.gain.value = cfg.volSegunda; gSegunda.connect(ctx.destination);
 }
 async function cargarTono(n) {
   if (cancion?.ejercicio) {
@@ -254,13 +277,16 @@ function arrancar(desde) {
   const v = ctx.createBufferSource(); v.buffer = buffers.voz; v.connect(gGuia);
   const cuando = ctx.currentTime + 0.05;
   m.start(cuando, desde); v.start(cuando, desde);
+  const segBuf = buffers.segunda || (modoSegunda !== 'no' ? bufferSegunda : null);
+  let sg = null;
+  if (segBuf && desde < segBuf.duration) { sg = ctx.createBufferSource(); sg.buffer = segBuf; sg.connect(gSegunda); sg.start(cuando, desde); }
   m.onended = () => { if (fuentes && fuentes.m === m && sonando && posicion() >= dur - 0.3) terminar(); };
-  fuentes = { m, v };
+  fuentes = { m, v, sg };
   inicioCtx = cuando; posicionPausa = desde; sonando = true;
   metro.reiniciar(desde);
   $('#play').textContent = '❚❚';
 }
-function pararFuentes() { if (!fuentes) return; try { fuentes.m.stop(); fuentes.v.stop(); } catch {} fuentes = null; }
+function pararFuentes() { if (!fuentes) return; try { fuentes.m.stop(); fuentes.v.stop(); fuentes.sg?.stop(); } catch {} fuentes = null; }
 function pausar() { posicionPausa = posicion(); sonando = false; pararFuentes(); $('#play').textContent = '▶'; mostrarAviso('En pausa', ''); }
 function saltar(p) {
   p = limitar(p, 0, buffers.musica.duration - 0.5);
@@ -300,6 +326,9 @@ async function abrir(c) {
   cargando('Cargando la canción…');
   window.scrollTo(0, 0);
   $('#consejo').hidden = !c.ejercicio;
+  modoSegunda = 'no'; bufferSegunda = null; notasSegunda = null; claveSegunda = '';
+  document.querySelectorAll('#segundaVoz button').forEach((b) => b.classList.toggle('activo', b.dataset.v === 'no'));
+  $('#grupoSegunda').hidden = !!c.ejercicio;
   $('#marcar').hidden = !!c.ejercicio;
   try {
     if (c.ejercicio) {
@@ -449,6 +478,7 @@ async function cambiarTono(n) {
   try {
     buffers = await cargarTono(n); tono = n;
     entrenador.setTono(n); puntaje.tono = n; trazo = [];
+    if (modoSegunda !== 'no') await prepararSegunda();
     guardarVersion();
     mostrarAviso(n === 0 ? 'Tono original' : `Listo: ${textoTono(n).replace('medios', 'medios tonos')}`, 'bien', 3);
   } catch (e) { mostrarAviso('No pude cambiar el tono: ' + e.message, 'mal', 6); }
@@ -490,6 +520,29 @@ $('#sensibilidad').oninput = (e) => (cfg.sensibilidad = +e.target.value);
 // El umbral se acomoda solo al ruido de fondo (y a la música que se cuela); la sensibilidad mueve el margen.
 const margenDb = () => 4 + (100 - cfg.sensibilidad) * 0.16;
 const umbralDb = () => Math.max(-75, Math.min(-18, piso.piso + margenDb()));
+
+// ================================================================ segunda voz en tus canciones
+async function prepararSegunda() {
+  if (!cancion || cancion.ejercicio || modoSegunda === 'no' || !analisis?.notas?.length) { notasSegunda = null; bufferSegunda = null; return; }
+  const clave = `${cancion.id}|${tono}|${modoSegunda}`;
+  if (clave === claveSegunda && bufferSegunda) return;
+  const k = analisis.tonalidad || { tonica: 0, modo: 'mayor' };
+  const notas = analisis.notas.map(([a, b, m]) => [a, b, m + tono]);
+  notasSegunda = segundaVoz(notas, k.tonica + tono, k.modo, modoSegunda);
+  bufferSegunda = await sintetizarVoz(notasSegunda, buffers.musica.duration, ctx.sampleRate);
+  claveSegunda = clave;
+}
+async function cambiarSegunda(modo) {
+  modoSegunda = modo;
+  document.querySelectorAll('#segundaVoz button').forEach((b) => b.classList.toggle('activo', b.dataset.v === modo));
+  const estaba = sonando, pos = posicion();
+  if (estaba) pausar();
+  if (modo !== 'no') { cargando('Armando la segunda voz…'); await prepararSegunda(); cargando(''); }
+  mostrarAviso(modo === 'no' ? 'Sin segunda voz' : `Segunda voz una tercera ${modo === 'abajo' ? 'abajo' : 'arriba'}: vos cantá la melodía`, 'bien', 3);
+  if (estaba) arrancar(pos);
+}
+document.querySelector('#segundaVoz').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && buffers) cambiarSegunda(b.dataset.v); });
+$('#volSegunda').oninput = (e) => { cfg.volSegunda = e.target.value / 100; if (gSegunda) gSegunda.gain.setTargetAtTime(cfg.volSegunda, ctx.currentTime, 0.05); };
 
 // ================================================================ metrónomo
 function dibujarMetro() {
@@ -661,7 +714,7 @@ function dibujarLetra(forzar = false) {
     lineaMostrada = i;
     actual.className = 'linea-actual';
     actual.innerHTML = '';
-    for (const p of tiemposPalabras(lineas[i])) { const s = el('span', 'palabra', p.txt); actual.append(s, document.createTextNode(' ')); }
+    for (const p of tiemposPalabras(lineas[i])) { const s = el('span', 'palabra', p.txt); actual.append(s); if (!p.pegada) actual.append(document.createTextNode(' ')); }
     sig.textContent = lineas[i + 1]?.txt || '';
   }
   const ps = tiemposPalabras(lineas[i]);
@@ -830,6 +883,8 @@ function dibujar() {
     if (n.b < t - 2.5) continue;
     vmin = Math.min(vmin, n.m + tono); vmax = Math.max(vmax, n.m + tono);
   }
+  const ns2z = cancion?.ejercicio ? analisis.notas2 : (modoSegunda !== 'no' ? notasSegunda : null);
+  if (ns2z) for (const [a, b, m] of ns2z) { if (b < t - 2.5 || a > t + 6) continue; const mm = m + (cancion?.ejercicio ? tono : 0); vmin = Math.min(vmin, mm); vmax = Math.max(vmax, mm); }
   if (vmin <= vmax) {
     let a = vmin - 2.5, b = vmax + 2.5;
     if (b - a < 10) { const c = (a + b) / 2; a = c - 5; b = c + 5; }
@@ -854,6 +909,20 @@ function dibujar() {
   sombra.addColorStop(0, 'rgba(10,6,20,.55)'); sombra.addColorStop(1, 'rgba(10,6,20,0)');
   g.fillStyle = sombra; g.fillRect(0, 0, xAhora, H);
 
+  // segunda voz (de fondo, violeta): no es la tuya, es la que suena con vos
+  const ns2 = cancion?.ejercicio ? analisis.notas2 : (modoSegunda !== 'no' ? notasSegunda : null);
+  if (ns2) {
+    const desplazar = cancion?.ejercicio ? tono : 0;
+    for (const [a, b, m] of ns2) {
+      const x0 = xDe(a), x1 = xDe(b);
+      if (x1 < -10) continue;
+      if (x0 > W + 10) break;
+      const y = yDe(m + desplazar) - alto * 0.35;
+      redondeado(x0, y, Math.max(6, x1 - x0 - 2), alto * 0.7, alto * 0.35);
+      g.fillStyle = 'rgba(168,130,255,.16)'; g.fill();
+      g.strokeStyle = 'rgba(168,130,255,.45)'; g.lineWidth = 1; g.setLineDash([4, 4]); g.stroke(); g.setLineDash([]);
+    }
+  }
   // notas
   const ns = puntaje.notas;
   const grad = g.createLinearGradient(0, 0, W, 0);

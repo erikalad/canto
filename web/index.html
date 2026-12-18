@@ -128,7 +128,8 @@
       </div>
     </div>
     <p class="ayuda margen">Los ejercicios empiezan en la nota que elegís y suben desde ahí. Si te quedan altos, tocá −. Después de la prueba de micrófono se acomoda solo a tu voz.</p>
-    <div id="listaEjercicios" class="grilla"></div>
+    <div id="categorias" class="categorias"></div>
+    <div id="listaEjercicios"></div>
   </div>
 </section>
 
@@ -203,6 +204,14 @@
         </div>
         <div class="medidor"><div id="nivelGuia"></div></div>
       </div>
+      <div class="grupo-control" id="grupoSegunda">
+        <span class="etiqueta">Segunda voz</span>
+        <div class="segmentado" id="segundaVoz">
+          <button data-v="no" class="activo">No</button>
+          <button data-v="abajo" title="Una tercera abajo de la melodía">Abajo</button>
+          <button data-v="arriba" title="Una tercera arriba de la melodía">Arriba</button>
+        </div>
+      </div>
       <div class="grupo-control">
         <span class="etiqueta">Metrónomo <span id="pulso" class="pulso"></span></span>
         <div class="paso metro">
@@ -242,6 +251,7 @@
     </div>
     <label class="ajuste"><span class="etiqueta">Volumen de la música</span><input id="volMusica" type="range" min="0" max="100" value="85"></label>
     <label class="ajuste"><span class="etiqueta">Volumen máximo de la voz guía</span><input id="maxGuia" type="range" min="0" max="100" value="80"></label>
+    <label class="ajuste"><span class="etiqueta">Volumen de la segunda voz</span><input id="volSegunda" type="range" min="0" max="100" value="70"></label>
     <label class="ajuste"><span class="etiqueta">Sensibilidad del micrófono</span><input id="sensibilidad" type="range" min="0" max="100" value="55"></label>
     <div class="medidor mic"><div id="nivelMic"></div><span id="umbralMic"></span></div>
     <p class="ayuda">La rayita blanca se acomoda sola al ruido de fondo. Cuando cantás, la barra verde tiene que pasarla.</p>
