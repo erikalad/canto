@@ -177,7 +177,7 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: none; b
 .r-tono { margin: -14px 0 20px; font-size: 14px; }
 #letraAntes, #letraDespues { width: auto; padding: 0 12px; font-size: 14px; white-space: nowrap; }
 
-.escucha { position: absolute; left: 20px; bottom: 150px; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 999px; background: rgba(0, 0, 0, .38); border: 1px solid var(--vidrio-borde); font-weight: 700; font-size: 15px; transition: border-color .2s; }
+.escucha { position: absolute; right: 20px; bottom: 148px; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 999px; background: rgba(0, 0, 0, .38); border: 1px solid var(--vidrio-borde); font-weight: 700; font-size: 15px; transition: border-color .2s; }
 .escucha.activa { border-color: rgba(73, 227, 255, .6); box-shadow: 0 0 18px rgba(73, 227, 255, .25); }
 .escucha .onda { display: inline-flex; align-items: center; gap: 2px; height: 18px; }
 .escucha .onda i { width: 3px; height: 4px; border-radius: 2px; background: var(--tenue); transition: height .08s; }

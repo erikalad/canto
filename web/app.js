@@ -1,5 +1,5 @@
 import { detectarTono, volumenDb, hzAMidi, diferenciaOctava, nombreNotaLargo, SeguidorDeVoz, PisoDeRuido } from './afinacion.js';
-import { Entrenador, Puntaje } from './guia.js';
+import { Entrenador, Puntaje, limpiarNotas } from './guia.js';
 import { EJERCICIOS, CANCIONES, CATEGORIAS, armarEjercicio, sintetizar, sintetizarVoz, segundaVoz } from './ejercicios.js';
 import { Metronomo } from './metronomo.js';
 
@@ -341,6 +341,7 @@ async function abrir(c) {
       metro.activo = false; metro.ultimo = null;
       if (guardado) { metro.bpm = guardado.bpm; metro.fase = guardado.fase; }
       [analisis, buffers] = await Promise.all([api(`/api/canciones/${c.id}/analisis`).then((r) => r.json()), cargarTono(0)]);
+      if (analisis.notas?.length) analisis.notas = limpiarNotas(analisis.notas);
     }
   } catch (e) { cargando(''); mostrarAviso('No pude cargar: ' + e.message, 'mal', 8); return; }
   dibujarMetro();
@@ -538,6 +539,7 @@ async function cambiarSegunda(modo) {
   const estaba = sonando, pos = posicion();
   if (estaba) pausar();
   if (modo !== 'no') { cargando('Armando la segunda voz…'); await prepararSegunda(); cargando(''); }
+  rangoNotas();
   mostrarAviso(modo === 'no' ? 'Sin segunda voz' : `Segunda voz una tercera ${modo === 'abajo' ? 'abajo' : 'arriba'}: vos cantá la melodía`, 'bien', 3);
   if (estaba) arrancar(pos);
 }
@@ -744,7 +746,8 @@ function mostrarAviso(texto, clase, segundos = 0) {
   if (segundos) avisoHasta = performance.now() / 1000 + segundos;
   if (texto === avisoTexto && a.classList.contains(clase || 'x')) return;
   avisoTexto = texto;
-  a.textContent = texto; a.className = 'aviso' + (texto ? ' visible ' + (clase || '') : '');
+  if (texto) a.textContent = texto;   // al esconderse conserva el texto mientras se desvanece (sin cápsula vacía)
+  a.className = 'aviso' + (texto ? ' visible ' + (clase || '') : '');
 }
 
 let trazo = [];   // [t, midi] de la voz de quien canta
@@ -848,14 +851,17 @@ function notaCerca(t) {
 
 // ================================================================ dibujo (estilo karaoke)
 const lienzo = $('#lienzo'), g = lienzo.getContext('2d');
-let lo = 55, hi = 75, ultimoZoom = 0;
+let lo = 55, hi = 75;
+// Alto fijo para toda la canción: una fila por medio tono, nada de zoom.
 function rangoNotas() {
-  const ns = analisis?.notas || [];
-  if (!ns.length) { lo = analisis.rango[0] + tono - 3; hi = analisis.rango[1] + tono + 3; return; }
-  const ms = ns.map((n) => n[2]).sort((a, b) => a - b);
-  const p = (q) => ms[Math.floor(q * (ms.length - 1))];
-  lo = p(0.02) + tono - 2; hi = p(0.98) + tono + 2;
-  if (hi - lo < 12) { const c = (hi + lo) / 2; lo = c - 6; hi = c + 6; }
+  const todas = (analisis?.notas || []).map((n) => n[2] + tono);
+  const segunda = cancion?.ejercicio ? analisis.notas2 : (modoSegunda !== 'no' ? notasSegunda : null);
+  if (segunda) for (const n of segunda) todas.push(n[2] + (cancion?.ejercicio ? tono : 0));
+  if (!todas.length) { lo = Math.round(analisis.rango[0] + tono - 3); hi = Math.round(analisis.rango[1] + tono + 3); return; }
+  todas.sort((x, y) => x - y);
+  const p = (q) => todas[Math.floor(q * (todas.length - 1))];
+  lo = Math.floor(p(0.01)) - 2; hi = Math.ceil(p(0.99)) + 2;
+  if (hi - lo < 12) { const c = Math.round((hi + lo) / 2); lo = c - 6; hi = c + 6; }
 }
 function redondeado(x, y, w, h, r) {
   r = Math.min(r, h / 2, w / 2);
@@ -863,6 +869,9 @@ function redondeado(x, y, w, h, r) {
 }
 const COLORES = { perfecta: '#ffd166', bien: '#3ee6a0', mal: '#ff6b7a', saltada: '#ffffff' };
 const TEXTOS = { perfecta: '¡Perfecto!', bien: '¡Bien!', mal: 'Uy' };
+
+const NEGRAS = new Set([1, 3, 6, 8, 10]);
+const octava = (m) => Math.floor(Math.round(m) / 12) - 1;
 
 function dibujar() {
   requestAnimationFrame(dibujar);
@@ -875,108 +884,128 @@ function dibujar() {
   dibujarLetra();
 
   const t = tiempoCancion();
-  // El zoom sigue a las notas que se ven, así las barras quedan grandes
-  let vmin = Infinity, vmax = -Infinity;
-  for (let k = Math.max(0, puntaje.i - 4); k < puntaje.notas.length; k++) {
-    const n = puntaje.notas[k];
-    if (n.a > t + 6) break;
-    if (n.b < t - 2.5) continue;
-    vmin = Math.min(vmin, n.m + tono); vmax = Math.max(vmax, n.m + tono);
-  }
-  const ns2z = cancion?.ejercicio ? analisis.notas2 : (modoSegunda !== 'no' ? notasSegunda : null);
-  if (ns2z) for (const [a, b, m] of ns2z) { if (b < t - 2.5 || a > t + 6) continue; const mm = m + (cancion?.ejercicio ? tono : 0); vmin = Math.min(vmin, mm); vmax = Math.max(vmax, mm); }
-  if (vmin <= vmax) {
-    let a = vmin - 2.5, b = vmax + 2.5;
-    if (b - a < 10) { const c = (a + b) / 2; a = c - 5; b = c + 5; }
-    const k = Math.min(1, (performance.now() / 1000 - (ultimoZoom || 0)) * 1.8);
-    lo += (a - lo) * k; hi += (b - hi) * k;
-  }
-  ultimoZoom = performance.now() / 1000;
-  const xAhora = W * 0.3, pxSeg = (W - xAhora) / 6;
+  const TECLADO = 70;                                   // teclado de piano a la izquierda
+  const xAhora = TECLADO + (W - TECLADO) * 0.26, pxSeg = (W - xAhora) / 6;   // velocidad constante
   const xDe = (s) => xAhora + (s - t) * pxSeg;
-  const arriba = 70, abajo = 26;
-  const fila = (H - arriba - abajo) / (hi - lo);
-  const yDe = (m) => H - abajo - (limitar(m, lo - 1, hi + 1) - lo) * fila;
-  const alto = limitar(fila * 0.92, 18, 38);
+  const arriba = 64, abajo = 62;   // abajo queda lugar para el cartel de "Te escucho"
+  const filas = hi - lo + 1;
+  const fila = (H - arriba - abajo) / filas;            // cada medio tono, siempre la misma altura
+  const yDe = (m) => H - abajo - (limitar(m, lo - 0.5, hi + 0.5) - lo + 0.5) * fila;
+  const alto = Math.max(8, fila * 0.84);
+  const actual = puntaje.notas.find((n) => n.a - 0.05 <= t && t < n.b);
+  const objetivoAhora = actual ? actual.m + tono : null;
 
-  // carriles suaves
-  for (let m = Math.ceil(lo); m <= hi; m++) {
-    g.fillStyle = m % 12 === 0 ? 'rgba(255,255,255,.07)' : m % 2 ? 'rgba(255,255,255,.018)' : 'rgba(255,255,255,0)';
-    g.fillRect(0, yDe(m) - fila / 2, W, fila);
+  // filas tipo piano: las de teclas negras un poco más oscuras, línea marcada en cada Do
+  for (let m = lo; m <= hi; m++) {
+    const y = yDe(m) - fila / 2;
+    const pc = ((m % 12) + 12) % 12;
+    g.fillStyle = NEGRAS.has(pc) ? 'rgba(0,0,0,.22)' : 'rgba(255,255,255,.025)';
+    g.fillRect(TECLADO, y, W - TECLADO, fila);
+    if (objetivoAhora != null && m === Math.round(objetivoAhora)) { g.fillStyle = 'rgba(255,77,157,.07)'; g.fillRect(TECLADO, y, W - TECLADO, fila); }
+    g.fillStyle = pc === 0 ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.05)';
+    g.fillRect(TECLADO, y + fila - 1, W - TECLADO, 1);
   }
   // zona pasada levemente más oscura
-  const sombra = g.createLinearGradient(0, 0, xAhora, 0);
+  const sombra = g.createLinearGradient(TECLADO, 0, xAhora, 0);
   sombra.addColorStop(0, 'rgba(10,6,20,.55)'); sombra.addColorStop(1, 'rgba(10,6,20,0)');
-  g.fillStyle = sombra; g.fillRect(0, 0, xAhora, H);
+  g.fillStyle = sombra; g.fillRect(TECLADO, 0, xAhora - TECLADO, H);
 
-  // segunda voz (de fondo, violeta): no es la tuya, es la que suena con vos
+  g.save(); g.beginPath(); g.rect(TECLADO, 0, W - TECLADO, H); g.clip();
+
+  // segunda voz (de fondo, violeta punteada)
   const ns2 = cancion?.ejercicio ? analisis.notas2 : (modoSegunda !== 'no' ? notasSegunda : null);
   if (ns2) {
     const desplazar = cancion?.ejercicio ? tono : 0;
     for (const [a, b, m] of ns2) {
       const x0 = xDe(a), x1 = xDe(b);
-      if (x1 < -10) continue;
+      if (x1 < TECLADO - 10) continue;
       if (x0 > W + 10) break;
-      const y = yDe(m + desplazar) - alto * 0.35;
-      redondeado(x0, y, Math.max(6, x1 - x0 - 2), alto * 0.7, alto * 0.35);
-      g.fillStyle = 'rgba(168,130,255,.16)'; g.fill();
-      g.strokeStyle = 'rgba(168,130,255,.45)'; g.lineWidth = 1; g.setLineDash([4, 4]); g.stroke(); g.setLineDash([]);
+      const y = yDe(m + desplazar) - alto * 0.38;
+      redondeado(x0, y, Math.max(8, x1 - x0 - 2), alto * 0.76, alto * 0.3);
+      g.fillStyle = 'rgba(168,130,255,.14)'; g.fill();
+      g.strokeStyle = 'rgba(168,130,255,.5)'; g.lineWidth = 1; g.setLineDash([4, 4]); g.stroke(); g.setLineDash([]);
     }
   }
-  // notas
+
+  // notas de la melodía + líneas que muestran si la próxima sube, baja o se mantiene
   const ns = puntaje.notas;
   const grad = g.createLinearGradient(0, 0, W, 0);
   grad.addColorStop(0, '#ff4d9d'); grad.addColorStop(1, '#ffb054');
-  for (const n of ns) {
+  let inicio = Math.max(0, puntaje.i - 30);
+  for (let k = inicio; k < ns.length; k++) {
+    const n = ns[k], sig = ns[k + 1];
     const x0 = xDe(n.a), x1 = xDe(n.b);
-    if (x1 < -10) continue;
     if (x0 > W + 10) break;
-    const y = yDe(n.m + tono) - alto / 2, w = Math.max(6, x1 - x0 - 2);
-    const activa = n.a <= t && t < n.b;
-    redondeado(x0, y, w, alto, alto / 2);
-    g.fillStyle = n.res === 'mal' ? 'rgba(255,107,122,.10)' : activa ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.11)';
+    if (sig && x1 < W + 10 && sig.a - n.b < 0.9) {
+      const xs = xDe(sig.a), y0 = yDe(n.m + tono), y1 = yDe(sig.m + tono);
+      if (xs > TECLADO) {
+        g.strokeStyle = sig.m > n.m ? 'rgba(62,230,160,.55)' : sig.m < n.m ? 'rgba(255,176,84,.55)' : 'rgba(255,255,255,.25)';
+        g.lineWidth = 2; g.setLineDash(sig.m === n.m ? [3, 4] : []);
+        g.beginPath(); g.moveTo(x1 - 4, y0);
+        const xm = (x1 + xs) / 2;
+        g.bezierCurveTo(xm, y0, xm, y1, xs + 4, y1); g.stroke(); g.setLineDash([]);
+      }
+    }
+  }
+  for (let k = inicio; k < ns.length; k++) {
+    const n = ns[k];
+    const x0 = xDe(n.a), x1 = xDe(n.b);
+    if (x1 < TECLADO - 10) continue;
+    if (x0 > W + 10) break;
+    const y = yDe(n.m + tono) - alto / 2, w = Math.max(10, x1 - x0 - 2);
+    const activa = n === actual;
+    redondeado(x0, y, w, alto, Math.min(8, alto / 2));
+    g.fillStyle = n.res === 'mal' ? 'rgba(255,107,122,.12)' : activa ? 'rgba(255,255,255,.26)' : 'rgba(255,255,255,.13)';
     g.fill();
-    g.lineWidth = activa ? 2 : 1.2;
-    g.strokeStyle = n.res === 'perfecta' ? 'rgba(255,209,102,.9)' : n.res === 'mal' ? 'rgba(255,107,122,.45)' : activa ? 'rgba(255,255,255,.85)' : 'rgba(255,255,255,.32)';
+    g.lineWidth = activa ? 2.2 : 1.2;
+    g.strokeStyle = n.res === 'perfecta' ? 'rgba(255,209,102,.9)' : n.res === 'mal' ? 'rgba(255,107,122,.5)' : activa ? 'rgba(255,255,255,.9)' : 'rgba(255,255,255,.38)';
     if (activa) { g.shadowColor = 'rgba(255,255,255,.6)'; g.shadowBlur = 14; }
     g.stroke(); g.shadowBlur = 0;
-    // la parte que ya acertaste se pinta
     if (n.relleno.length) {
-      g.save(); redondeado(x0, y, w, alto, alto / 2); g.clip();
+      g.save(); redondeado(x0, y, w, alto, Math.min(8, alto / 2)); g.clip();
       g.fillStyle = n.res === 'perfecta' ? '#ffd166' : grad;
       g.shadowColor = 'rgba(255,90,150,.9)'; g.shadowBlur = 16;
       for (const [a, b] of n.relleno) g.fillRect(xDe(a), y, Math.max(2, xDe(b) - xDe(a) + 1), alto);
       g.restore();
     }
-    if (w > 46 && alto >= 18) {
-      g.font = `700 ${Math.round(Math.min(15, alto * 0.5))}px Inter, system-ui, sans-serif`;
-      g.textAlign = 'left'; g.textBaseline = 'middle';
-      g.fillStyle = activa ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.55)';
-      g.fillText(nombreNotaLargo(n.m + tono), x0 + 12, y + alto / 2 + 1);
+    // nombre de la nota y flecha (sube / baja respecto de la anterior)
+    const prev = ns[k - 1];
+    const flecha = prev && n.a - prev.b < 1.5 ? (n.m > prev.m ? '↑' : n.m < prev.m ? '↓' : '') : '';
+    const texto = `${flecha}${flecha ? ' ' : ''}${nombreNotaLargo(n.m + tono)}`;
+    g.font = `700 ${Math.round(limitar(alto * 0.55, 10, 15))}px Inter, system-ui, sans-serif`;
+    g.textBaseline = 'middle';
+    const anchoTexto = g.measureText(texto).width;
+    if (w > anchoTexto + 16 && alto >= 12) {
+      g.textAlign = 'left';
+      g.fillStyle = activa ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.62)';
+      g.fillText(texto, x0 + 8, y + alto / 2 + 1);
+    } else if (flecha) {                               // nota cortita: solo la flecha arriba
+      g.textAlign = 'center';
+      g.fillStyle = n.m > prev.m ? 'rgba(62,230,160,.85)' : 'rgba(255,176,84,.85)';
+      g.fillText(flecha, x0 + w / 2, y - 9);
     }
   }
 
   // línea de "ahora"
   const lg = g.createLinearGradient(0, 0, 0, H);
-  lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(0.5, 'rgba(255,255,255,.55)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
+  lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(0.5, 'rgba(255,255,255,.6)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = lg; g.fillRect(xAhora - 1, 0, 2, H);
 
-  // tu voz: una estela celeste que brilla
-  g.lineWidth = 5; g.lineCap = 'round'; g.lineJoin = 'round';
-  g.strokeStyle = '#49e3ff'; g.shadowColor = '#49e3ff'; g.shadowBlur = 12;
+  // tu voz: una estela celeste en la altura exacta que cantás
+  g.lineWidth = 4; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.strokeStyle = '#49e3ff'; g.shadowColor = '#49e3ff'; g.shadowBlur = 10;
   g.beginPath();
   let previa = null;
-  for (const [s, m] of trazo) {
-    if (m == null || m < lo - 1 || m > hi + 1) { previa = null; continue; }
-    const x = xDe(s), y = yDe(m);
-    // un salto grande (cambio de nota de referencia) corta la estela en vez de dibujar una raya vertical
+  for (const [s2, m] of trazo) {
+    if (m == null || m < lo - 0.5 || m > hi + 0.5) { previa = null; continue; }
+    const x = xDe(s2), y = yDe(m);
     if (previa == null || Math.abs(m - previa) > 3.5) g.moveTo(x, y); else g.lineTo(x, y);
     previa = m;
   }
   g.stroke(); g.shadowBlur = 0;
   if (vozAhora != null) {
     const y = yDe(vozAhora);
-    g.beginPath(); g.arc(xAhora, y, 11, 0, Math.PI * 2);
+    g.beginPath(); g.arc(xAhora, y, 10, 0, Math.PI * 2);
     g.fillStyle = '#fff'; g.shadowColor = '#49e3ff'; g.shadowBlur = 22; g.fill(); g.shadowBlur = 0;
     g.beginPath(); g.arc(xAhora, y, 4, 0, Math.PI * 2); g.fillStyle = '#49e3ff'; g.fill();
   }
@@ -991,9 +1020,30 @@ function dibujar() {
     g.globalAlpha = 1 - k;
     g.fillStyle = COLORES[p.tipo];
     const texto = TEXTOS[p.tipo] + (p.extra === 'tarde' ? ' · tarde' : p.extra === 'antes' ? ' · antes' : '');
-    g.fillText(texto, limitar(xDe(p.nota.b), 60, W - 60), yDe(p.nota.m + tono) - alto - 6 - k * 26);
+    g.fillText(texto, limitar(xDe(p.nota.b), TECLADO + 60, W - 60), Math.max(24, yDe(p.nota.m + tono) - alto - 6 - k * 26));
   }
   g.globalAlpha = 1;
+  g.restore();
+
+  // teclado de piano fijo a la izquierda
+  const cantada = vozAhora != null ? Math.round(vozAhora) : null;
+  g.fillStyle = 'rgba(10,6,20,.6)'; g.fillRect(0, 0, TECLADO, H);
+  for (let m = lo; m <= hi; m++) {
+    const y = yDe(m) - fila / 2;
+    const pc = ((m % 12) + 12) % 12, negra = NEGRAS.has(pc);
+    let color = negra ? '#211a35' : '#efeaf9';
+    if (objetivoAhora != null && m === Math.round(objetivoAhora)) color = '#ff4d9d';
+    if (cantada === m) color = '#49e3ff';
+    g.fillStyle = color;
+    g.fillRect(4, y + 0.5, negra && color === '#211a35' ? TECLADO * 0.6 : TECLADO - 8, fila - 1);   // la tecla marcada se ve entera, con su nombre
+    if ((!negra || color !== '#211a35') && fila >= 11) {
+      g.fillStyle = color === '#efeaf9' ? '#3a2d5c' : '#1b0d16';
+      g.font = `700 ${Math.round(limitar(fila * 0.55, 9, 13))}px Inter, system-ui, sans-serif`;
+      g.textAlign = 'right'; g.textBaseline = 'middle';
+      g.fillText(pc === 0 ? `Do${octava(m)}` : nombreNotaLargo(m), TECLADO - 10, y + fila / 2 + 0.5);
+    }
+  }
+  g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(TECLADO - 1, 0, 1, H);
 }
 requestAnimationFrame(dibujar);
 

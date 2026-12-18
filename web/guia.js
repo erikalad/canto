@@ -297,3 +297,46 @@ export class Puntaje {
     return eventos;
   }
 }
+
+// Ordena la melodía detectada para que se lea fácil: une pedacitos de la misma nota,
+// absorbe notas cortitas (temblores de la voz) en la vecina y saca el ruido suelto.
+// Entra y sale como [[inicio, fin, midi]] con alturas exactas en medios tonos.
+export function limpiarNotas(notas, { corta = 0.16, hueco = 0.15, repetida = 0.08 } = {}) {
+  let ns = notas.map(([a, b, m]) => [a, b, Math.round(m)]).filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
+  const unirIguales = () => {
+    const r = [];
+    for (const n of ns) {
+      const p = r[r.length - 1];
+      if (p && p[2] === n[2] && n[0] - p[1] < repetida) p[1] = Math.max(p[1], n[1]);
+      else r.push([...n]);
+    }
+    ns = r;
+  };
+  unirIguales();
+  for (let vuelta = 0; vuelta < 4; vuelta++) {
+    let cambio = false;
+    // un "rebote" corto entre dos notas iguales (60, 61, 60) es la misma nota
+    for (let i = 1; i < ns.length - 1; i++) {
+      const [p, n, s] = [ns[i - 1], ns[i], ns[i + 1]];
+      if (p[2] === s[2] && Math.abs(n[2] - p[2]) <= 2 && n[1] - n[0] < 0.3 && n[0] - p[1] < hueco && s[0] - n[1] < hueco) {
+        p[1] = s[1]; ns.splice(i, 2); i--; cambio = true;
+      }
+    }
+    const r = [];
+    for (let i = 0; i < ns.length; i++) {
+      const n = ns[i], d = n[1] - n[0];
+      if (d >= corta) { r.push(n); continue; }
+      const p = r[r.length - 1], s = ns[i + 1];
+      const pegadaP = p && n[0] - p[1] < hueco && Math.abs(n[2] - p[2]) <= 2;
+      const pegadaS = s && s[0] - n[1] < hueco && Math.abs(n[2] - s[2]) <= 2;
+      if (pegadaP && (!pegadaS || p[1] - p[0] >= s[1] - s[0])) { p[1] = n[1]; cambio = true; }
+      else if (pegadaS) { s[0] = n[0]; cambio = true; }
+      else if (d >= corta * 0.75 && ((p && n[0] - p[1] < hueco) || (s && s[0] - n[1] < hueco))) r.push(n);   // salto real, cortito pero claro
+      else cambio = true;                                                       // ruido suelto: afuera
+    }
+    ns = r;
+    unirIguales();
+    if (!cambio) break;
+  }
+  return ns;
+}
