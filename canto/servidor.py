@@ -12,14 +12,17 @@ from pathlib import Path
 os.environ["PATH"] = os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import procesar as P
 
 WEB = P.RAIZ / "web"
-PUERTO = int(os.environ.get("CANTO_PUERTO", "8765"))
+PUERTO = int(os.environ.get("CANTO_PUERTO", os.environ.get("PORT", "8765")))
+HOST = os.environ.get("CANTO_HOST", "127.0.0.1")
+# En internet se puede pedir una clave para que solo entren ustedes.
+CLAVE = os.environ.get("CANTO_CLAVE", "")
 
 app = FastAPI(title="Canto")
 cola = ThreadPoolExecutor(max_workers=1)
@@ -108,6 +111,18 @@ def audio(cid: str, pista: str, semitonos: int):
     return FileResponse(ruta, media_type="audio/mpeg")
 
 
+def _clave_ok(encabezado):
+    import base64
+    import hmac
+    if not encabezado.lower().startswith("basic "):
+        return False
+    try:
+        _, _, clave = base64.b64decode(encabezado[6:]).decode("utf-8").partition(":")
+    except Exception:
+        return False
+    return hmac.compare_digest(clave.encode(), CLAVE.encode())
+
+
 def _info(cid):
     try:
         info = P.leer_info(cid)
@@ -120,6 +135,9 @@ def _info(cid):
 
 @app.middleware("http")
 async def sin_cache(request, call_next):
+    if CLAVE and not _clave_ok(request.headers.get("authorization", "")):
+        return Response("Necesitás la clave de Canto.", status_code=401,
+                        headers={"WWW-Authenticate": 'Basic realm="Canto", charset="UTF-8"'})
     resp = await call_next(request)
     if not request.url.path.startswith("/api/canciones/") or "/audio/" not in request.url.path:
         resp.headers["Cache-Control"] = "no-store"
@@ -138,10 +156,10 @@ def main():
             P.guardar_info(info["id"], estado="error",
                            error="Se cerró el programa mientras se preparaba. Tocá Reintentar.")
     direccion = f"http://localhost:{PUERTO}"
-    print(f"\n  🎤 Canto está andando en {direccion}\n  Para cerrarlo, cerrá esta ventana.\n")
+    print(f"\n  🎤 Canto está andando en {direccion}\n  Para cerrarlo, cerrá esta ventana.\n", flush=True)
     if os.environ.get("CANTO_SIN_NAVEGADOR") != "1":
         threading.Timer(1.5, lambda: webbrowser.open(direccion)).start()
-    uvicorn.run(app, host="127.0.0.1", port=PUERTO, log_level="warning")
+    uvicorn.run(app, host=HOST, port=PUERTO, log_level="warning")
 
 
 if __name__ == "__main__":

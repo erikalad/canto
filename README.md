@@ -31,9 +31,30 @@ La primera canción tarda un poco más porque baja el programa que separa la voz
 
 Cada compu guarda sus propias canciones en la carpeta `biblioteca`.
 
-## Por qué corre en cada compu y no en internet
+## Versión en internet (sin instalar nada)
 
-Separar la voz necesita bastante fuerza de cálculo, y YouTube bloquea la descarga desde servidores en la nube. Además el navegador solo deja usar el micrófono en páginas seguras o en tu propia compu. Corriéndola en cada compu anda gratis y sin depender de nadie.
+Canto también puede vivir gratis en **Hugging Face Spaces** (2 procesadores y 16 GB de memoria, sin costo). Diferencias con la versión de la compu:
+
+- **YouTube casi seguro no deja bajar desde ahí** (bloquea los servidores en la nube). En la versión de internet lo seguro es **subir el archivo de audio**.
+- Separar la voz tarda más: alrededor de lo que dura la canción.
+- Si nadie la usa por 2 días se duerme; al abrirla tarda un minuto en despertar, y las canciones preparadas se borran.
+
+Cómo dejarla andando (una sola vez):
+
+1. Creá una cuenta gratis en https://huggingface.co/join .
+2. Creá un Space nuevo en https://huggingface.co/new-space : nombre `canto`, tipo **Docker**, plantilla **Blank**, hardware **CPU basic (gratis)**.
+3. En el Space, *Settings → Variables and secrets → New secret*: nombre `CANTO_CLAVE` y una clave que inventes (es la que van a usar para entrar).
+4. Creá un token en https://huggingface.co/settings/tokens con permiso **Write**.
+5. En GitHub, en este repositorio: *Settings → Secrets and variables → Actions*:
+   - pestaña *Secrets* → *New repository secret*: `HF_TOKEN` con el token del paso 4.
+   - pestaña *Variables* → *New repository variable*: `HF_SPACE` con `tu-usuario/canto`.
+6. En la pestaña *Actions* del repositorio, abrí *Publicar en Hugging Face* → *Run workflow*. Desde ahí se actualiza sola cada vez que cambia el código.
+
+Después se abre en `https://tu-usuario-canto.hf.space` (abrila en esa dirección directa, así el navegador deja usar el micrófono). Te pide usuario y clave: el usuario puede ser cualquiera y la clave es la de `CANTO_CLAVE`.
+
+## Por qué conviene la versión de la compu
+
+Separar la voz necesita bastante fuerza de cálculo, y YouTube bloquea la descarga desde servidores en la nube. Corriéndola en cada compu anda más rápido, gratis y con links de YouTube.
 
 ## Consejos
 

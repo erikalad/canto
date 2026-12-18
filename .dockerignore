@@ -1,0 +1,5 @@
+.venv
+biblioteca
+.git
+__pycache__
+pruebas
