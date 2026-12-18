@@ -14,17 +14,37 @@
 <section id="inicio">
   <header class="hero">
     <h1 class="logo">Canto</h1>
-    <p class="lema">Pegá una canción de YouTube y cantá. Si te perdés, la voz original aparece y te acompaña.</p>
+    <p class="lema">Buscá una canción de YouTube y cantá. Si te perdés, la voz original aparece y te acompaña.</p>
     <form id="formLink" class="buscador vidrio">
       <span class="icono">♪</span>
-      <input id="link" type="url" placeholder="Pegá el link de YouTube" autocomplete="off" required>
-      <button type="submit" class="boton primario">Preparar</button>
+      <input id="link" type="search" placeholder="Buscá una canción o pegá el link de YouTube" autocomplete="off" required>
+      <button type="submit" id="botonBuscar" class="boton primario">Buscar</button>
     </form>
     <p class="alternativa">o <label class="enlace">subí un archivo de audio<input id="archivo" type="file" accept="audio/*,video/*" hidden></label></p>
     <p id="avisoAgregar" class="error" hidden></p>
   </header>
 
-  <h2 class="titulo-seccion">Tus canciones</h2>
+  <section id="resultados" hidden>
+    <div class="cab-seccion">
+      <h2 class="titulo-seccion">Resultados en YouTube</h2>
+      <button id="cerrarResultados" class="boton fantasma chico">Cerrar ✕</button>
+    </div>
+    <div id="listaResultados" class="grilla"></div>
+  </section>
+
+  <div class="cab-seccion">
+    <h2 class="titulo-seccion">Tus canciones</h2>
+    <div class="herramientas">
+      <input id="filtro" type="search" class="filtro" placeholder="Buscar en tus canciones" autocomplete="off">
+      <select id="orden" class="orden" title="Ordenar">
+        <option value="recientes">Más recientes</option>
+        <option value="nombre">Nombre (A-Z)</option>
+        <option value="artista">Artista (A-Z)</option>
+        <option value="mejor">Mejor %</option>
+        <option value="cantadas">Más cantadas</option>
+      </select>
+    </div>
+  </div>
   <div id="lista" class="grilla"></div>
   <p id="vacia" class="tenue centro">Todavía no hay canciones. Pegá un link arriba para empezar.</p>
 </section>
@@ -54,11 +74,16 @@
     <canvas id="lienzo"></canvas>
     <div id="aviso" class="aviso"></div>
     <div id="pildoraGuia" class="pildora-guia" hidden>🎧 Te acompaño con la voz original</div>
+    <div id="escucha" class="escucha" title="Lo que escucha el micrófono">
+      <span class="onda"><i></i><i></i><i></i><i></i><i></i></span>
+      <span id="escuchaTexto">Micrófono apagado</span>
+      <span id="escuchaVa" class="tenue"></span>
+    </div>
     <div class="letra" id="letra">
       <p id="lineaActual" class="linea-actual"></p>
       <p id="lineaSiguiente" class="linea-siguiente"></p>
     </div>
-    <div id="cargando" class="cargando" hidden><div class="ruedita"></div><span id="textoCargando"></span></div>
+    <div id="cargando" class="cargando" hidden><div class="ecualizador grande"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span id="textoCargando"></span></div>
   </div>
 
   <div id="sugerencia" class="sugerencia vidrio" hidden>
@@ -125,7 +150,8 @@
     <label class="ajuste"><span class="etiqueta">Volumen máximo de la voz guía</span><input id="maxGuia" type="range" min="0" max="100" value="80"></label>
     <label class="ajuste"><span class="etiqueta">Sensibilidad del micrófono</span><input id="sensibilidad" type="range" min="0" max="100" value="55"></label>
     <div class="medidor mic"><div id="nivelMic"></div><span id="umbralMic"></span></div>
-    <p class="ayuda">Cuando cantás, la barra verde tiene que pasar la rayita blanca. En silencio, quedar por debajo.</p>
+    <p class="ayuda">La rayita blanca se acomoda sola al ruido de fondo. Cuando cantás, la barra verde tiene que pasarla.</p>
+    <button id="probarMic" class="boton chico">🎤 Probar el micrófono de nuevo</button>
 
     <div class="ajuste">
       <span class="etiqueta">Letra</span>
@@ -142,6 +168,22 @@
       </form>
     </div>
   </aside>
+
+  <!-- prueba del micrófono -->
+  <div id="calibrar" class="modal" hidden>
+    <div class="tarjeta-resultado vidrio calibrar">
+      <div class="mic-grande">🎤</div>
+      <h3>Probemos el micrófono</h3>
+      <p id="pasoCalib" class="frase-chica">Son 6 segundos: primero silencio y después cantás un "aaa" largo.</p>
+      <div class="medidor mic grande"><div id="vuCalib"></div><span id="umbralCalib"></span></div>
+      <div id="notaCalib" class="nota-grande">&nbsp;</div>
+      <p id="ayudaCalib" class="ayuda centro">Con auriculares te escucha mucho mejor. Si usás los parlantes de la compu, elegí "Parlantes" en Ajustes.</p>
+      <div class="acciones">
+        <button id="empezarCalib" class="boton primario">Empezar</button>
+        <button id="saltarCalib" class="boton fantasma">Saltar</button>
+      </div>
+    </div>
+  </div>
 
   <!-- resultado final -->
   <div id="resultado" class="modal" hidden>

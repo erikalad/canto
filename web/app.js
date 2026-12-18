@@ -1,4 +1,4 @@
-import { detectarTono, volumenDb, hzAMidi, diferenciaOctava } from './afinacion.js';
+import { detectarTono, volumenDb, hzAMidi, diferenciaOctava, nombreNotaLargo, SeguidorDeVoz, PisoDeRuido } from './afinacion.js';
 import { Entrenador, Puntaje } from './guia.js';
 
 const $ = (s) => document.querySelector(s);
@@ -38,42 +38,127 @@ function programarLista(ms) { clearTimeout(temporizadorLista); temporizadorLista
 function el(tag, clase, texto) { const e = document.createElement(tag); if (clase) e.className = clase; if (texto != null) e.textContent = texto; return e; }
 function boton(texto, fn, clase = 'boton chico') { const b = el('button', clase, texto); b.onclick = fn; return b; }
 
+const PASOS = [
+  { nombre: 'Bajando la canción', estados: ['en espera', 'bajando el audio'] },
+  { nombre: 'Separando la voz de la música', estados: ['preparando', 'separando la voz'] },
+  { nombre: 'Estudiando la melodía', estados: ['analizando tu guía', 'guardando'] },
+  { nombre: 'Buscando la letra', estados: ['buscando la letra'] },
+];
+const mejorDe = (c) => { const vs = Object.values(c.versiones || {}).map((v) => v.mejor).filter((x) => x != null); return vs.length ? Math.max(...vs) : null; };
+const vecesDe = (c) => Object.values(c.versiones || {}).reduce((a, v) => a + (v.veces || 0), 0);
+const sinAcentos = (x) => (x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function ordenar(lista) {
+  const modo = $('#orden').value;
+  const filtro = sinAcentos($('#filtro').value.trim());
+  let r = lista.filter((c) => !filtro || sinAcentos(`${c.titulo} ${c.artista || ''}`).includes(filtro));
+  const texto = (x) => sinAcentos(x || 'zzz');
+  if (modo === 'nombre') r.sort((a, b) => texto(a.titulo).localeCompare(texto(b.titulo)));
+  else if (modo === 'artista') r.sort((a, b) => texto(a.artista).localeCompare(texto(b.artista)) || texto(a.titulo).localeCompare(texto(b.titulo)));
+  else if (modo === 'mejor') r.sort((a, b) => (mejorDe(b) ?? -1) - (mejorDe(a) ?? -1));
+  else if (modo === 'cantadas') r.sort((a, b) => vecesDe(b) - vecesDe(a));
+  else r.sort((a, b) => (b.creada || 0) - (a.creada || 0));
+  // las que se están preparando siempre arriba
+  return r.sort((a, b) => (['lista', 'error'].includes(a.estado) ? 1 : 0) - (['lista', 'error'].includes(b.estado) ? 1 : 0));
+}
+
 function dibujarLista() {
   const cont = $('#lista');
   cont.innerHTML = '';
-  $('#vacia').hidden = canciones.length > 0;
-  for (const c of canciones) {
+  const visibles = ordenar(canciones);
+  $('#vacia').hidden = visibles.length > 0;
+  $('#vacia').textContent = canciones.length ? 'Ninguna canción coincide con la búsqueda.' : 'Todavía no hay canciones. Buscá una arriba para empezar.';
+  for (const c of visibles) {
+    const trabajando = !['lista', 'error'].includes(c.estado);
     const t = el('article', 'tarjeta vidrio');
-    const portada = el('div', 'portada', '🎵');
+    const portada = el('div', 'portada' + (trabajando ? ' trabajando' : ''), trabajando ? '' : '🎵');
     if (c.miniatura) { const img = el('img'); img.src = c.miniatura; img.alt = ''; img.onerror = () => img.remove(); portada.append(img); }
-    if (c.estado === 'lista') { const b = el('button', 'cantar', '▶'); b.title = 'Cantar'; b.onclick = () => abrir(c); portada.append(b); }
     const cuerpo = el('div', 'cuerpo');
     cuerpo.append(el('strong', null, c.titulo));
-    let estado;
-    if (c.estado === 'error') estado = el('span', 'estado mal', c.error || 'Algo falló');
-    else if (c.estado === 'lista') estado = el('span', 'estado bien', `Lista para cantar · ${mmss(c.duracion || 0)}`);
-    else estado = el('span', 'estado', `${ETAPAS[c.estado] || c.estado}${c.progreso ? ` · ${c.progreso} %` : ''}`);
-    cuerpo.append(estado);
-    if (!['lista', 'error'].includes(c.estado)) {
-      const p = el('div', 'progreso'); const b = el('div'); b.style.width = `${c.progreso || 3}%`; p.append(b); cuerpo.append(p);
+    if (c.artista) cuerpo.append(el('span', 'estado', c.artista));
+    if (trabajando) {
+      const paso = Math.max(0, PASOS.findIndex((p) => p.estados.includes(c.estado)));
+      const centro = el('div', 'centro-carga');
+      const eq = el('div', 'ecualizador'); for (let i = 0; i < 7; i++) eq.append(el('i'));
+      centro.append(eq, el('span', 'pct', `Paso ${paso + 1} de ${PASOS.length}`));
+      portada.append(centro);
+      const ul = el('ul', 'pasos');
+      PASOS.forEach((p, i) => {
+        const li = el('li', i < paso ? 'hecho' : i === paso ? 'actual' : '');
+        const nombre = i === 0 && c.origen === 'archivo' ? 'Subiendo el archivo' : p.nombre;
+        li.append(el('span', 'marca', i < paso ? '✓' : ''), el('span', null, i === paso && c.progreso ? `${nombre} · ${c.progreso}%` : nombre));
+        ul.append(li);
+      });
+      cuerpo.append(ul);
+    } else {
+      if (c.estado === 'lista') {
+        const b = el('button', 'cantar', '▶'); b.title = 'Cantar'; b.onclick = () => abrir(c); portada.append(b);
+        if (c.duracion) portada.append(el('span', 'duracion', mmss(c.duracion)));
+        const m = mejorDe(c); if (m != null) { const x = el('span', 'mejor', `★ ${m}%`); x.title = 'Tu mejor resultado'; portada.append(x); }
+      }
+      cuerpo.append(c.estado === 'error' ? el('span', 'estado mal', c.error || 'Algo falló') : el('span', 'estado bien', 'Lista para cantar'));
+      const acc = el('div', 'acciones-tarjeta');
+      if (c.estado === 'lista') acc.append(boton('Cantar', () => abrir(c), 'boton primario chico'));
+      if (c.estado === 'error' && (c.origen || '').startsWith('http')) acc.append(boton('Reintentar', () => reintentar(c)));
+      acc.append(boton('Borrar', () => borrar(c), 'boton fantasma chico'));
+      cuerpo.append(acc);
     }
-    const acc = el('div', 'acciones-tarjeta');
-    if (c.estado === 'lista') acc.append(boton('Cantar', () => abrir(c), 'boton primario chico'));
-    if (c.estado === 'error' && (c.origen || '').startsWith('http')) acc.append(boton('Reintentar', () => reintentar(c)));
-    if (['lista', 'error'].includes(c.estado)) acc.append(boton('Borrar', () => borrar(c), 'boton fantasma chico'));
-    if (acc.children.length) cuerpo.append(acc);
     t.append(portada, cuerpo);
     cont.append(t);
   }
 }
+$('#filtro').addEventListener('input', dibujarLista);
+$('#orden').addEventListener('change', () => { localStorage.setItem('canto-orden', $('#orden').value); dibujarLista(); });
+$('#orden').value = localStorage.getItem('canto-orden') || 'recientes';
+
+// Buscar en YouTube por nombre
+const esLink = (x) => /^https?:\/\//i.test(x.trim()) || /^(www\.)?(youtube\.com|youtu\.be)\//i.test(x.trim());
+async function buscarEnYoutube(q) {
+  const cont = $('#listaResultados');
+  $('#resultados').hidden = false;
+  cont.innerHTML = '';
+  const b = el('div', 'buscando'); const eq = el('div', 'ecualizador'); for (let i = 0; i < 7; i++) eq.append(el('i'));
+  b.append(eq, el('span', null, `Buscando "${q}" en YouTube…`)); cont.append(b);
+  let res = [];
+  try { res = await (await api(`/api/buscar?q=${encodeURIComponent(q)}`)).json(); }
+  catch (e) { cont.innerHTML = ''; cont.append(el('p', 'error', e.message)); return; }
+  cont.innerHTML = '';
+  if (!res.length) { cont.append(el('p', 'tenue', 'No encontré nada con ese nombre. Probá con el artista y la canción.')); return; }
+  for (const r of res) {
+    const t = el('article', 'tarjeta vidrio');
+    const portada = el('div', 'portada');
+    const img = el('img'); img.src = r.miniatura; img.alt = ''; img.onerror = () => img.remove(); portada.append(img); portada.append(document.createTextNode('🎵'));
+    if (r.duracion) portada.append(el('span', 'duracion', mmss(r.duracion)));
+    const cuerpo = el('div', 'cuerpo');
+    cuerpo.append(el('strong', null, r.titulo), el('span', 'estado', r.canal));
+    const ya = canciones.find((c) => (c.origen || '').includes(r.id));
+    const acc = el('div', 'acciones-tarjeta');
+    acc.append(ya ? boton('Ya la tenés', () => {}, 'boton fantasma chico') : boton('Preparar', async (ev) => {
+      ev.target.disabled = true; ev.target.textContent = 'Preparando…';
+      try { await json('/api/canciones', { url: r.url }); $('#resultados').hidden = true; cargarLista(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+      catch (e) { ev.target.textContent = e.message; }
+    }, 'boton primario chico'));
+    cuerpo.append(acc);
+    t.append(portada, cuerpo);
+    cont.append(t);
+  }
+}
+$('#cerrarResultados').onclick = () => ($('#resultados').hidden = true);
+$('#link').addEventListener('input', () => { $('#botonBuscar').textContent = esLink($('#link').value) ? 'Preparar' : 'Buscar'; });
+
 async function reintentar(c) { await api(`/api/canciones/${c.id}/reintentar`, { method: 'POST' }); cargarLista(); }
 async function borrar(c) { if (!confirm(`¿Borrar "${c.titulo}"?`)) return; await api(`/api/canciones/${c.id}`, { method: 'DELETE' }); cargarLista(); }
 function avisar(texto) { const p = $('#avisoAgregar'); p.textContent = texto || ''; p.hidden = !texto; }
 
 $('#formLink').addEventListener('submit', async (ev) => {
   ev.preventDefault(); avisar('');
-  try { await json('/api/canciones', { url: $('#link').value }); $('#link').value = ''; cargarLista(); }
-  catch (e) { avisar(e.message); }
+  const valor = $('#link').value.trim();
+  if (!valor) return;
+  if (!esLink(valor)) { buscarEnYoutube(valor); return; }
+  try {
+    await json('/api/canciones', { url: valor.startsWith('http') ? valor : 'https://' + valor });
+    $('#link').value = ''; $('#botonBuscar').textContent = 'Buscar'; cargarLista();
+  } catch (e) { avisar(e.message); }
 });
 $('#archivo').addEventListener('change', async (ev) => {
   const f = ev.target.files[0]; if (!f) return;
@@ -90,7 +175,8 @@ let fuentes = null, inicioCtx = 0, posicionPausa = 0, sonando = false;
 let buffers = null;
 let cancion = null, analisis = null, entrenador = null, puntaje = null, tono = 0;
 let letra = null, lineas = [];
-let mic = null, analizador = null, muestraMic = null;
+let mic = null, analizador = null, muestraMic = null, latenciaMic = 0.02;
+const seguidor = new SeguidorDeVoz(), piso = new PisoDeRuido();
 const cfg = { modo: 'auto', maxGuia: 0.8, volMusica: 0.85, parlantes: false, exigencia: 'normal', sensibilidad: 55 };
 
 function asegurarAudio() {
@@ -103,7 +189,8 @@ async function cargarTono(n) {
   const [m, v] = await Promise.all(['musica', 'voz'].map(async (p) => ctx.decodeAudioData(await (await api(`/api/canciones/${cancion.id}/audio/${p}/${n}`)).arrayBuffer())));
   return { musica: m, voz: v };
 }
-const demora = () => (ctx ? (ctx.outputLatency || 0) + (ctx.baseLatency || 0) + 0.03 : 0);
+// Lo que escuchás llega tarde (parlantes/auriculares) y tu voz también (micrófono + ventana de análisis)
+const demora = () => (ctx ? (ctx.outputLatency || 0) + (ctx.baseLatency || 0) + latenciaMic + 0.025 : 0);
 function posicion() { return sonando ? posicionPausa + (ctx.currentTime - inicioCtx) : posicionPausa; }
 function tiempoCancion() { return posicion() - (sonando ? demora() : 0); }
 
@@ -134,9 +221,14 @@ async function abrirMicrofono() {
     mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: cfg.parlantes, noiseSuppression: false, autoGainControl: false } });
   } catch { mostrarAviso('Necesito permiso para usar el micrófono', 'mal', 6); return false; }
   const src = ctx.createMediaStreamSource(mic);
+  // Filtramos lo que no es voz: retumbe grave y siseo agudo
+  const pasaAltos = ctx.createBiquadFilter(); pasaAltos.type = 'highpass'; pasaAltos.frequency.value = 75;
+  const pasaBajos = ctx.createBiquadFilter(); pasaBajos.type = 'lowpass'; pasaBajos.frequency.value = 2000;
   analizador = ctx.createAnalyser(); analizador.fftSize = 2048;
-  src.connect(analizador);
+  src.connect(pasaAltos).connect(pasaBajos).connect(analizador);
   muestraMic = new Float32Array(analizador.fftSize);
+  const ajustes = mic.getAudioTracks()[0]?.getSettings?.() || {};
+  latenciaMic = typeof ajustes.latency === 'number' ? ajustes.latency : 0.02;
   return true;
 }
 
@@ -180,6 +272,7 @@ $('#play').onclick = async () => {
   if (ctx.state === 'suspended') await ctx.resume();
   if (sonando) return pausar();
   if (!analizador && !(await abrirMicrofono())) return;
+  if (!localStorage.getItem('canto-mic')) { abrirCalibracion(true); return; }
   if (posicionPausa === 0) { entrenador.reiniciar(); puntaje.reiniciar(0); trazo = []; actualizarMarcador(); }
   arrancar(posicionPausa);
 };
@@ -305,7 +398,75 @@ segmentado('#salida', async (v) => { cfg.parlantes = v === 'parlantes'; entrenad
 $('#maxGuia').oninput = (e) => (cfg.maxGuia = e.target.value / 100);
 $('#volMusica').oninput = (e) => { cfg.volMusica = e.target.value / 100; if (gMusica) gMusica.gain.setTargetAtTime(cfg.volMusica, ctx.currentTime, 0.05); };
 $('#sensibilidad').oninput = (e) => (cfg.sensibilidad = +e.target.value);
-const umbralDb = () => -72 + (100 - cfg.sensibilidad) * 0.5;
+// El umbral se acomoda solo al ruido de fondo (y a la música que se cuela); la sensibilidad mueve el margen.
+const margenDb = () => 4 + (100 - cfg.sensibilidad) * 0.16;
+const umbralDb = () => Math.max(-75, Math.min(-18, piso.piso + margenDb()));
+
+// ================================================================ prueba del micrófono
+let calibrando = false, tocarAlTerminar = false;
+function abrirCalibracion(despuesTocar = false) {
+  tocarAlTerminar = despuesTocar;
+  $('#pasoCalib').textContent = 'Son 6 segundos: primero silencio y después cantás un "aaa" largo.';
+  $('#notaCalib').innerHTML = '&nbsp;';
+  $('#empezarCalib').textContent = 'Empezar';
+  $('#empezarCalib').hidden = false;
+  $('#calibrar').hidden = false;
+}
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+async function medir(segundos, alMedir) {
+  const fin = performance.now() + segundos * 1000;
+  while (performance.now() < fin) { await esperar(20); if (vozMic) alMedir(vozMic); }
+}
+async function calibrar() {
+  if (calibrando) return;
+  asegurarAudio();
+  if (ctx.state === 'suspended') await ctx.resume();
+  if (!analizador && !(await abrirMicrofono())) { $('#pasoCalib').textContent = 'Necesito permiso para usar el micrófono.'; return; }
+  calibrando = true;
+  $('#empezarCalib').hidden = true;
+  $('#pasoCalib').textContent = '🤫 Silencio… estoy escuchando el ruido de fondo';
+  const silencio = [];
+  await medir(2, (v) => silencio.push(v.db));
+  silencio.sort((a, b) => a - b);
+  const fondo = silencio[Math.floor(silencio.length * 0.5)] ?? -60;
+  piso.vals = silencio.slice(); piso.piso = fondo;
+  $('#pasoCalib').textContent = '🎵 Ahora cantá un "aaa" largo, como cuando cantás la canción';
+  const vozDb = [], notas = [];
+  await medir(4, (v) => { if (v.claridad > 0.6 && v.midi != null) { vozDb.push(v.db); notas.push(v.midi); } });
+  calibrando = false;
+  if (notas.length < 25) {
+    $('#pasoCalib').textContent = 'No te escuché bien. Acercate al micrófono (o subí su volumen en la compu) y probá de nuevo.';
+    $('#empezarCalib').textContent = 'Probar de nuevo'; $('#empezarCalib').hidden = false;
+    return;
+  }
+  vozDb.sort((a, b) => a - b);
+  const voz = vozDb[Math.floor(vozDb.length * 0.3)];
+  const margen = limitar(0.4 * (voz - fondo), 4, 20);
+  cfg.sensibilidad = Math.round(limitar(100 - (margen - 4) / 0.16, 0, 100));
+  $('#sensibilidad').value = cfg.sensibilidad;
+  localStorage.setItem('canto-mic', JSON.stringify({ sensibilidad: cfg.sensibilidad, fecha: Date.now() }));
+  notas.sort((a, b) => a - b);
+  $('#notaCalib').textContent = nombreNotaLargo(notas[Math.floor(notas.length / 2)]);
+  $('#pasoCalib').textContent = '¡Te escucho bien! Esa es la nota que cantaste.';
+  $('#empezarCalib').textContent = tocarAlTerminar ? 'A cantar' : 'Listo'; $('#empezarCalib').hidden = false;
+  $('#empezarCalib').dataset.listo = '1';
+}
+$('#empezarCalib').onclick = () => {
+  if ($('#empezarCalib').dataset.listo) {
+    delete $('#empezarCalib').dataset.listo;
+    $('#calibrar').hidden = true;
+    if (tocarAlTerminar) $('#play').click();
+    return;
+  }
+  calibrar();
+};
+$('#saltarCalib').onclick = () => {
+  localStorage.setItem('canto-mic', JSON.stringify({ sensibilidad: cfg.sensibilidad, salteado: true }));
+  $('#calibrar').hidden = true;
+  if (tocarAlTerminar) $('#play').click();
+};
+$('#probarMic').onclick = () => { $('#panel').hidden = true; abrirCalibracion(false); };
+try { const g = JSON.parse(localStorage.getItem('canto-mic') || 'null'); if (g?.sensibilidad != null) { cfg.sensibilidad = g.sensibilidad; $('#sensibilidad').value = g.sensibilidad; } } catch {}
 
 // ================================================================ letra
 async function cargarLetra(consulta) {
@@ -404,18 +565,21 @@ function mostrarAviso(texto, clase, segundos = 0) {
 
 let trazo = [];   // [t, midi] de la voz de quien canta
 let popups = [];  // textos que suben y se desvanecen
-let ultimoPaso = 0, historialMidi = [], ultimoResultado = null, vozAhora = null;
+let ultimoPaso = 0, ultimoResultado = null, vozAhora = null, vozMic = null;
 
-function escuchar() {
+function escuchar(dt = 0.02) {
   if (!analizador || !ctx) return { midi: null, canta: false, db: -100 };
   analizador.getFloatTimeDomainData(muestraMic);
   const db = volumenDb(muestraMic);
-  let midi = null;
-  if (db > umbralDb()) { const { hz } = detectarTono(muestraMic, ctx.sampleRate); if (hz > 70 && hz < 1100) midi = hzAMidi(hz); }
-  historialMidi.push(midi); if (historialMidi.length > 3) historialMidi.shift();
-  const v = historialMidi.filter((m) => m != null).sort((a, b) => a - b);
-  const suave = midi == null ? null : v[Math.floor(v.length / 2)];
-  return { midi: suave, canta: suave != null, db };
+  let midi = null, claridad = 0;
+  if (db > umbralDb()) {
+    const r = detectarTono(muestraMic, ctx.sampleRate);
+    claridad = r.claridad;
+    if (r.hz > 65 && r.hz < 1100) midi = hzAMidi(r.hz);
+  }
+  if (midi == null) piso.paso(db);
+  const suave = seguidor.paso(midi, dt);
+  return { midi: suave, canta: suave != null, db, claridad };
 }
 
 const TOL = { facil: 0.85, normal: 0.6, exigente: 0.4 };
@@ -423,11 +587,16 @@ function bucle() {
   const ahora = performance.now() / 1000;
   const dt = Math.min(0.2, ahora - (ultimoPaso || ahora));
   ultimoPaso = ahora;
-  const voz = escuchar();
-  if (!$('#panel').hidden) {
+  const voz = escuchar(dt);
+  vozMic = voz;
+  if (!$('#panel').hidden || !$('#calibrar').hidden) {
     $('#nivelMic').style.width = `${limitar((voz.db + 80) * 1.25, 0, 100)}%`;
     $('#umbralMic').style.left = `${limitar((umbralDb() + 80) * 1.25, 0, 100)}%`;
+    $('#vuCalib').style.width = `${limitar((voz.db + 80) * 1.25, 0, 100)}%`;
+    $('#umbralCalib').style.left = `${limitar((umbralDb() + 80) * 1.25, 0, 100)}%`;
+    if (calibrando && voz.canta) $('#notaCalib').textContent = nombreNotaLargo(voz.midi);
   }
+  dibujarEscucha(voz);
   vozAhora = null;
   if (sonando && entrenador && buffers) {
     const t = tiempoCancion();
@@ -462,7 +631,20 @@ function bucle() {
     $('#barra').style.setProperty('--avance', `${avance / 10}%`);
   }
 }
-setInterval(bucle, 30);
+setInterval(bucle, 20);
+
+const barritas = () => document.querySelectorAll('#escucha .onda i');
+function dibujarEscucha(voz) {
+  const caja = $('#escucha');
+  if (!analizador) { $('#escuchaTexto').textContent = 'Micrófono apagado'; caja.classList.remove('activa'); return; }
+  const nivel = limitar((voz.db - umbralDb() + 12) / 30, 0, 1);
+  barritas().forEach((b, i) => { const k = [0.6, 0.85, 1, 0.85, 0.6][i]; b.style.height = `${4 + 14 * nivel * k * (voz.canta ? 1 : 0.4)}px`; });
+  caja.classList.toggle('activa', !!voz.canta);
+  $('#escuchaTexto').textContent = voz.canta ? `Cantás ${nombreNotaLargo(voz.midi)}` : 'Te escucho…';
+  const t = tiempoCancion();
+  const o = sonando && puntaje ? puntaje.notas.find((n) => n.a - 0.1 <= t && t < n.b) : null;
+  $('#escuchaVa').textContent = o ? `· va ${nombreNotaLargo(o.m + tono)}` : '';
+}
 
 function notaCerca(t) {
   if (!puntaje) return null;
@@ -478,7 +660,7 @@ function notaCerca(t) {
 
 // ================================================================ dibujo (estilo karaoke)
 const lienzo = $('#lienzo'), g = lienzo.getContext('2d');
-let lo = 55, hi = 75;
+let lo = 55, hi = 75, ultimoZoom = 0;
 function rangoNotas() {
   const ns = analisis?.notas || [];
   if (!ns.length) { lo = analisis.rango[0] + tono - 3; hi = analisis.rango[1] + tono + 3; return; }
@@ -505,12 +687,27 @@ function dibujar() {
   dibujarLetra();
 
   const t = tiempoCancion();
+  // El zoom sigue a las notas que se ven, así las barras quedan grandes
+  let vmin = Infinity, vmax = -Infinity;
+  for (let k = Math.max(0, puntaje.i - 4); k < puntaje.notas.length; k++) {
+    const n = puntaje.notas[k];
+    if (n.a > t + 6) break;
+    if (n.b < t - 2.5) continue;
+    vmin = Math.min(vmin, n.m + tono); vmax = Math.max(vmax, n.m + tono);
+  }
+  if (vmin <= vmax) {
+    let a = vmin - 2.5, b = vmax + 2.5;
+    if (b - a < 10) { const c = (a + b) / 2; a = c - 5; b = c + 5; }
+    const k = Math.min(1, (performance.now() / 1000 - (ultimoZoom || 0)) * 1.8);
+    lo += (a - lo) * k; hi += (b - hi) * k;
+  }
+  ultimoZoom = performance.now() / 1000;
   const xAhora = W * 0.3, pxSeg = (W - xAhora) / 6;
   const xDe = (s) => xAhora + (s - t) * pxSeg;
-  const arriba = 64, abajo = 22;
+  const arriba = 70, abajo = 26;
   const fila = (H - arriba - abajo) / (hi - lo);
   const yDe = (m) => H - abajo - (limitar(m, lo - 1, hi + 1) - lo) * fila;
-  const alto = limitar(fila * 0.95, 9, 20);
+  const alto = limitar(fila * 0.92, 18, 38);
 
   // carriles suaves
   for (let m = Math.ceil(lo); m <= hi; m++) {
@@ -547,6 +744,12 @@ function dibujar() {
       for (const [a, b] of n.relleno) g.fillRect(xDe(a), y, Math.max(2, xDe(b) - xDe(a) + 1), alto);
       g.restore();
     }
+    if (w > 46 && alto >= 18) {
+      g.font = `700 ${Math.round(Math.min(15, alto * 0.5))}px Inter, system-ui, sans-serif`;
+      g.textAlign = 'left'; g.textBaseline = 'middle';
+      g.fillStyle = activa ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.55)';
+      g.fillText(nombreNotaLargo(n.m + tono), x0 + 12, y + alto / 2 + 1);
+    }
   }
 
   // línea de "ahora"
@@ -555,7 +758,7 @@ function dibujar() {
   g.fillStyle = lg; g.fillRect(xAhora - 1, 0, 2, H);
 
   // tu voz: una estela celeste que brilla
-  g.lineWidth = 4; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.lineWidth = 5; g.lineCap = 'round'; g.lineJoin = 'round';
   g.strokeStyle = '#49e3ff'; g.shadowColor = '#49e3ff'; g.shadowBlur = 12;
   g.beginPath();
   let previa = null;
@@ -569,7 +772,7 @@ function dibujar() {
   g.stroke(); g.shadowBlur = 0;
   if (vozAhora != null) {
     const y = yDe(vozAhora);
-    g.beginPath(); g.arc(xAhora, y, 9, 0, Math.PI * 2);
+    g.beginPath(); g.arc(xAhora, y, 11, 0, Math.PI * 2);
     g.fillStyle = '#fff'; g.shadowColor = '#49e3ff'; g.shadowBlur = 22; g.fill(); g.shadowBlur = 0;
     g.beginPath(); g.arc(xAhora, y, 4, 0, Math.PI * 2); g.fillStyle = '#49e3ff'; g.fill();
   }
@@ -577,7 +780,7 @@ function dibujar() {
   // carteles de cada nota juzgada
   const ahora = performance.now() / 1000;
   popups = popups.filter((p) => ahora - p.t0 < 1.1);
-  g.textAlign = 'center'; g.font = '800 17px Inter, system-ui, sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.font = '800 18px Inter, system-ui, sans-serif';
   for (const p of popups) {
     if (p.tipo === 'saltada') continue;
     const k = (ahora - p.t0) / 1.1;

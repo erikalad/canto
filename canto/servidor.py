@@ -80,6 +80,38 @@ def agregar(p: Pedido):
     return P.leer_info(cid)
 
 
+@app.get("/api/buscar")
+def buscar(q: str):
+    """Busca canciones en YouTube por nombre (sin bajar nada)."""
+    q = q.strip()[:120]
+    if not q:
+        return []
+    import yt_dlp
+    try:
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True,
+                               "skip_download": True}) as ydl:
+            res = ydl.extract_info(f"ytsearch10:{q}", download=False)
+    except Exception:
+        raise HTTPException(502, "No pude buscar en YouTube ahora. Probá de nuevo o pegá el link.")
+    salida = []
+    for e in res.get("entries") or []:
+        vid = e.get("id")
+        if not vid or not re.fullmatch(r"[\w-]{6,20}", vid):
+            continue
+        dur = e.get("duration")
+        if dur and dur > 15 * 60:
+            continue
+        salida.append({
+            "id": vid,
+            "titulo": e.get("title") or "",
+            "canal": e.get("channel") or e.get("uploader") or "",
+            "duracion": dur,
+            "miniatura": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+            "url": f"https://www.youtube.com/watch?v={vid}",
+        })
+    return salida
+
+
 @app.post("/api/canciones/archivo")
 async def subir(archivo: UploadFile = File(...)):
     nombre = Path(archivo.filename or "cancion").stem[:120] or "Canción"

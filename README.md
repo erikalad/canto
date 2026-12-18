@@ -6,8 +6,9 @@ Karaoke que te acompaña: pegás un link de YouTube, Canto le saca la voz a la c
 
 ![Pantalla de canto](docs/pantalla.png)
 
+- **Buscás la canción por nombre** (o pegás el link de YouTube), y tus canciones se pueden filtrar y ordenar por nombre, artista, más recientes, mejor % o más cantadas. Mientras se prepara, la tarjeta muestra cada paso.
 - **Link de YouTube → karaoke.** Baja el audio, separa la voz de la música (con Demucs, un programa de inteligencia artificial que corre en tu compu) y guarda las dos pistas.
-- **Te escucha por el micrófono.** Compara la nota que cantás con la del artista, 30 veces por segundo. Si cantás una octava más abajo o más arriba (por ejemplo, un hombre cantando una canción de mujer), cuenta como bien.
+- **Te escucha por el micrófono.** Reconoce tu nota con el método de McLeod (el de muchas apps de afinación), 50 veces por segundo, con el volumen mínimo acomodado solo al ruido de fondo y una prueba de micrófono de 6 segundos la primera vez. Abajo a la izquierda ves qué nota estás cantando y cuál va. Si cantás una octava más abajo o más arriba (por ejemplo, un hombre cantando una canción de mujer), cuenta como bien.
 - **Voz guía automática.** Si desafinás, si te callás cuando va la voz o si entrás siempre antes o después del tiempo, sube la voz original en medio segundo. Cuando volvés a ir bien, espera un momento y la baja despacio (unos 6 segundos).
 - **Cambiar la tonalidad.** Botones de − y + medio tono para toda la canción (música y voz guía juntas). Si nota que las notas altas te cuestan, te sugiere bajar.
 - **Notas como en los juegos de karaoke** (al estilo SingStar o UltraStar): la melodía pasa como barras de derecha a izquierda, tu voz es una estela celeste, y la parte de cada nota que acertás se pinta. Cada nota queda como perfecta, bien o fallada.

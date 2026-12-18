@@ -53,7 +53,7 @@ export class Entrenador {
   // Mejor coincidencia en una ventana corta (la gente reacciona con un poquito de demora).
   mejorError(midi, t) {
     let mejor = null, objetivoMejor = null;
-    for (let dt = -0.3; dt <= 0.12; dt += this.paso) {
+    for (let dt = -0.4; dt <= 0.15; dt += this.paso) {
       const o = this.objetivo(t + dt);
       if (o == null) continue;
       const e = diferenciaOctava(midi, o);
@@ -244,7 +244,7 @@ export class Puntaje {
   actualizar(t, dt, voz, tol) {
     const eventos = [];
     const N = this.notas;
-    while (this.i < N.length && N[this.i].b + 0.3 < t) {
+    while (this.i < N.length && N[this.i].b + 0.4 < t) {
       const n = N[this.i];
       if (n.res == null) {
         const largo = n.b - n.a;
@@ -266,7 +266,7 @@ export class Puntaje {
       const candidatas = [];
       for (let k = Math.max(0, this.i - 1); k < N.length && N[k].a <= t + 0.05; k++) {
         const n = N[k];
-        if (!n.res && ((n.a - 0.05 <= t && t < n.b) || (n.a <= t - 0.15 && t - 0.15 < n.b))) candidatas.push(n);
+        if (!n.res && ((n.a - 0.08 <= t && t < n.b) || (n.a <= t - 0.2 && t - 0.2 < n.b))) candidatas.push(n);
       }
       for (const n of candidatas) {
         const d = voz.midi - (n.m + this.tono);
