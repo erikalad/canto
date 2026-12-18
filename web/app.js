@@ -318,7 +318,7 @@ async function abrir(c) {
   asegurarAudio();
   if (ctx.state === 'suspended') await ctx.resume();
   cancion = c; tono = 0; posicionPausa = 0; sonando = false; pararFuentes();
-  $('#inicio').hidden = true; $('#escenario').hidden = false; $('#resultado').hidden = true;
+  $('#inicio').hidden = true; $('#escenario').hidden = false; document.body.classList.add('cantando'); $('#resultado').hidden = true;
   $('#titulo').textContent = c.titulo;
   $('#artista').textContent = c.artista || '';
   $('#sugerencia').hidden = true;
@@ -359,7 +359,7 @@ async function abrir(c) {
 
 $('#cerrar').onclick = () => {
   if (sonando) pausar();
-  $('#escenario').hidden = true; $('#inicio').hidden = false; $('#panel').hidden = true;
+  $('#escenario').hidden = true; document.body.classList.remove('cantando'); $('#inicio').hidden = false; $('#panel').hidden = true;
   const eraEjercicio = !!cancion?.ejercicio;
   buffers = null; cancion = null; analisis = null; metro.activo = false;
   if (eraEjercicio) dibujarEjercicios(); else cargarLista();
@@ -967,6 +967,41 @@ const COLORES = { perfecta: '#ffd166', bien: '#3ee6a0', mal: '#ff6b7a', saltada:
 const TEXTOS = { perfecta: '¡Perfecto!', bien: '¡Bien!', mal: 'Uy' };
 
 const NEGRAS = new Set([1, 3, 6, 8, 10]);
+// La grilla y el teclado no cambian durante la canción: se dibujan una sola vez en una imagen aparte.
+let fondoCache = null, claveFondo = '';
+function dibujarTecla(c, m, y, fila, TECLADO, color = null) {
+  const pc = ((m % 12) + 12) % 12, negra = NEGRAS.has(pc);
+  const base = negra ? '#211a35' : '#efeaf9';
+  color = color || base;
+  c.fillStyle = color;
+  c.fillRect(4, y + 0.5, negra && color === base ? TECLADO * 0.6 : TECLADO - 8, fila - 1);   // la tecla marcada se ve entera, con su nombre
+  if ((!negra || color !== base) && fila >= 8) {
+    c.fillStyle = color === '#efeaf9' ? '#2a1f47' : '#1b0d16';
+    c.font = `800 ${Math.round(limitar(fila * 0.62, 10, 17))}px Inter, system-ui, sans-serif`;
+    c.textAlign = 'right'; c.textBaseline = 'middle';
+    c.fillText(pc === 0 ? `Do${octava(m)}` : nombreNotaLargo(m), TECLADO - 10, y + fila / 2 + 0.5);
+  }
+}
+function fondoFijo(W, H, dpr, TECLADO, yDe, fila) {
+  const clave = [W, H, dpr, lo, hi].join(',');
+  if (fondoCache && clave === claveFondo) return fondoCache;
+  claveFondo = clave;
+  fondoCache = fondoCache || document.createElement('canvas');
+  fondoCache.width = Math.round(W * dpr); fondoCache.height = Math.round(H * dpr);
+  const c = fondoCache.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (let m = lo; m <= hi; m++) {           // filas tipo piano: negras más oscuras, línea marcada en cada Do
+    const y = yDe(m) - fila / 2, pc = ((m % 12) + 12) % 12;
+    c.fillStyle = NEGRAS.has(pc) ? 'rgba(0,0,0,.22)' : 'rgba(255,255,255,.025)';
+    c.fillRect(TECLADO, y, W - TECLADO, fila);
+    c.fillStyle = pc === 0 ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.05)';
+    c.fillRect(TECLADO, y + fila - 1, W - TECLADO, 1);
+  }
+  c.fillStyle = 'rgba(10,6,20,.6)'; c.fillRect(0, 0, TECLADO, H);
+  for (let m = lo; m <= hi; m++) dibujarTecla(c, m, yDe(m) - fila / 2, fila, TECLADO);
+  c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(TECLADO - 1, 0, 1, H);
+  return fondoCache;
+}
 const octava = (m) => Math.floor(Math.round(m) / 12) - 1;
 
 function dibujar() {
@@ -991,16 +1026,8 @@ function dibujar() {
   const actual = puntaje.notas.find((n) => n.a - 0.05 <= t && t < n.b);
   const objetivoAhora = actual ? actual.m + tono : null;
 
-  // filas tipo piano: las de teclas negras un poco más oscuras, línea marcada en cada Do
-  for (let m = lo; m <= hi; m++) {
-    const y = yDe(m) - fila / 2;
-    const pc = ((m % 12) + 12) % 12;
-    g.fillStyle = NEGRAS.has(pc) ? 'rgba(0,0,0,.22)' : 'rgba(255,255,255,.025)';
-    g.fillRect(TECLADO, y, W - TECLADO, fila);
-    if (objetivoAhora != null && m === Math.round(objetivoAhora)) { g.fillStyle = 'rgba(255,77,157,.07)'; g.fillRect(TECLADO, y, W - TECLADO, fila); }
-    g.fillStyle = pc === 0 ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.05)';
-    g.fillRect(TECLADO, y + fila - 1, W - TECLADO, 1);
-  }
+  g.drawImage(fondoFijo(W, H, dpr, TECLADO, yDe, fila), 0, 0, W, H);
+  if (objetivoAhora != null) { g.fillStyle = 'rgba(255,77,157,.07)'; g.fillRect(TECLADO, yDe(Math.round(objetivoAhora)) - fila / 2, W - TECLADO, fila); }
   // zona pasada levemente más oscura
   const sombra = g.createLinearGradient(TECLADO, 0, xAhora, 0);
   sombra.addColorStop(0, 'rgba(10,6,20,.55)'); sombra.addColorStop(1, 'rgba(10,6,20,0)');
@@ -1055,12 +1082,11 @@ function dibujar() {
     g.fill();
     g.lineWidth = activa ? 2.2 : 1.2;
     g.strokeStyle = n.res === 'perfecta' ? 'rgba(255,209,102,.9)' : n.res === 'mal' ? 'rgba(255,107,122,.5)' : activa ? 'rgba(255,255,255,.9)' : 'rgba(255,255,255,.38)';
-    if (activa) { g.shadowColor = 'rgba(255,255,255,.6)'; g.shadowBlur = 14; }
-    g.stroke(); g.shadowBlur = 0;
+    if (activa) { const lw = g.lineWidth, ss = g.strokeStyle; g.lineWidth = 7; g.strokeStyle = 'rgba(255,255,255,.16)'; g.stroke(); g.lineWidth = lw; g.strokeStyle = ss; }   // brillo sin sombras (las sombras traban)
+    g.stroke();
     if (n.relleno.length) {
       g.save(); redondeado(x0, y, w, alto, Math.min(8, alto / 2)); g.clip();
       g.fillStyle = n.res === 'perfecta' ? '#ffd166' : grad;
-      g.shadowColor = 'rgba(255,90,150,.9)'; g.shadowBlur = 16;
       for (const [a, b] of n.relleno) g.fillRect(xDe(a), y, Math.max(2, xDe(b) - xDe(a) + 1), alto);
       g.restore();
     }
@@ -1095,7 +1121,6 @@ function dibujar() {
 
   // tu voz: una estela celeste en la altura exacta que cantás
   g.lineWidth = 4; g.lineCap = 'round'; g.lineJoin = 'round';
-  g.strokeStyle = '#49e3ff'; g.shadowColor = '#49e3ff'; g.shadowBlur = 10;
   g.beginPath();
   let previa = null;
   for (const [s2, m] of trazo) {
@@ -1104,11 +1129,13 @@ function dibujar() {
     if (previa == null || Math.abs(m - previa) > 3.5) g.moveTo(x, y); else g.lineTo(x, y);
     previa = m;
   }
-  g.stroke(); g.shadowBlur = 0;
+  g.strokeStyle = 'rgba(73,227,255,.22)'; g.lineWidth = 11; g.stroke();     // halo
+  g.strokeStyle = '#49e3ff'; g.lineWidth = 4; g.stroke();
   if (vozAhora != null) {
     const y = yDe(vozAhora);
+    g.beginPath(); g.arc(xAhora, y, 18, 0, Math.PI * 2); g.fillStyle = 'rgba(73,227,255,.22)'; g.fill();
     g.beginPath(); g.arc(xAhora, y, 10, 0, Math.PI * 2);
-    g.fillStyle = '#fff'; g.shadowColor = '#49e3ff'; g.shadowBlur = 22; g.fill(); g.shadowBlur = 0;
+    g.fillStyle = '#fff'; g.fill();
     g.beginPath(); g.arc(xAhora, y, 4, 0, Math.PI * 2); g.fillStyle = '#49e3ff'; g.fill();
   }
 
@@ -1127,25 +1154,10 @@ function dibujar() {
   g.globalAlpha = 1;
   g.restore();
 
-  // teclado de piano fijo a la izquierda
+  // teclado: solo se repintan las dos teclas marcadas (la que va y la que cantás)
   const cantada = vozAhora != null ? Math.round(vozAhora) : null;
-  g.fillStyle = 'rgba(10,6,20,.6)'; g.fillRect(0, 0, TECLADO, H);
-  for (let m = lo; m <= hi; m++) {
-    const y = yDe(m) - fila / 2;
-    const pc = ((m % 12) + 12) % 12, negra = NEGRAS.has(pc);
-    let color = negra ? '#211a35' : '#efeaf9';
-    if (objetivoAhora != null && m === Math.round(objetivoAhora)) color = '#ff4d9d';
-    if (cantada === m) color = '#49e3ff';
-    g.fillStyle = color;
-    g.fillRect(4, y + 0.5, negra && color === '#211a35' ? TECLADO * 0.6 : TECLADO - 8, fila - 1);   // la tecla marcada se ve entera, con su nombre
-    if ((!negra || color !== '#211a35') && fila >= 8) {
-      g.fillStyle = color === '#efeaf9' ? '#2a1f47' : '#1b0d16';
-      g.font = `800 ${Math.round(limitar(fila * 0.62, 10, 17))}px Inter, system-ui, sans-serif`;
-      g.textAlign = 'right'; g.textBaseline = 'middle';
-      g.fillText(pc === 0 ? `Do${octava(m)}` : nombreNotaLargo(m), TECLADO - 10, y + fila / 2 + 0.5);
-    }
-  }
-  g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(TECLADO - 1, 0, 1, H);
+  if (objetivoAhora != null && Math.round(objetivoAhora) >= lo && Math.round(objetivoAhora) <= hi) { const m = Math.round(objetivoAhora); g.clearRect(0, yDe(m) - fila / 2, TECLADO - 1, fila); g.fillStyle = 'rgba(10,6,20,.6)'; g.fillRect(0, yDe(m) - fila / 2, TECLADO - 1, fila); dibujarTecla(g, m, yDe(m) - fila / 2, fila, TECLADO, '#ff4d9d'); }
+  if (cantada != null && cantada >= lo && cantada <= hi) { g.clearRect(0, yDe(cantada) - fila / 2, TECLADO - 1, fila); g.fillStyle = 'rgba(10,6,20,.6)'; g.fillRect(0, yDe(cantada) - fila / 2, TECLADO - 1, fila); dibujarTecla(g, cantada, yDe(cantada) - fila / 2, fila, TECLADO, '#49e3ff'); }
 }
 requestAnimationFrame(dibujar);
 

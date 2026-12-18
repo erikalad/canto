@@ -1,7 +1,7 @@
 [hidden] { display: none !important; }
 :root {
   --fondo: #0a0614;
-  --vidrio: rgba(255, 255, 255, .055);
+  --vidrio: rgba(30, 20, 52, .62);
   --vidrio-borde: rgba(255, 255, 255, .10);
   --texto: #f6f2ff;
   --tenue: rgba(240, 232, 255, .58);
@@ -23,12 +23,14 @@ body {
 /* fondo con manchas de color que se mueven despacio */
 .fondo { position: fixed; inset: 0; overflow: hidden; z-index: -1; }
 .fondo i { position: absolute; width: 60vmax; height: 60vmax; border-radius: 50%; filter: blur(90px); opacity: .45; animation: flotar 26s ease-in-out infinite alternate; }
+/* mientras cantás el fondo se queda quieto: todo el trabajo va a las notas */
+body.cantando .fondo i { animation-play-state: paused; }
 .fondo i:nth-child(1) { background: #7b2ff7; top: -25vmax; left: -15vmax; }
 .fondo i:nth-child(2) { background: #ff2e88; bottom: -30vmax; right: -20vmax; animation-delay: -8s; opacity: .32; }
 .fondo i:nth-child(3) { background: #1fb6ff; top: 30%; left: 45%; width: 40vmax; height: 40vmax; opacity: .18; animation-delay: -16s; }
 @keyframes flotar { to { transform: translate(6vmax, 4vmax) scale(1.12); } }
 
-.vidrio { background: var(--vidrio); border: 1px solid var(--vidrio-borde); border-radius: var(--radio); backdrop-filter: blur(22px) saturate(140%); -webkit-backdrop-filter: blur(22px) saturate(140%); box-shadow: 0 20px 60px rgba(0, 0, 0, .35); }
+.vidrio { background: var(--vidrio); border: 1px solid var(--vidrio-borde); border-radius: var(--radio); box-shadow: 0 20px 60px rgba(0, 0, 0, .35); }
 .tenue { color: var(--tenue); }
 .centro { text-align: center; }
 
@@ -105,7 +107,7 @@ body {
 .linea-actual .palabra.cantada { background-image: linear-gradient(90deg, var(--rosa), var(--naranja)); }
 .linea-siguiente { font-size: clamp(16px, 1.8vw, 21px); color: var(--tenue); margin: 0; min-height: 1.3em; }
 .linea-actual.sin-letra { font-size: 16px; font-weight: 500; color: var(--tenue); }
-.cargando { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; background: rgba(10, 6, 20, .72); backdrop-filter: blur(8px); font-weight: 700; font-size: 17px; }
+.cargando { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; background: rgba(10, 6, 20, .86); font-weight: 700; font-size: 17px; }
 .ruedita { width: 42px; height: 42px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, .15); border-top-color: var(--rosa); animation: girar 1s linear infinite; }
 @keyframes girar { to { transform: rotate(360deg); } }
 
@@ -147,7 +149,7 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: none; b
 .fila-form input { flex: 1; min-width: 0; font: inherit; font-size: 14px; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--vidrio-borde); background: rgba(0, 0, 0, .25); color: var(--texto); }
 
 /* resultado */
-.modal { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(5, 2, 12, .6); backdrop-filter: blur(6px); z-index: 20; animation: aparecer .3s; }
+.modal { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(5, 2, 12, .78); z-index: 20; animation: aparecer .3s; }
 @keyframes aparecer { from { opacity: 0; } }
 .tarjeta-resultado { width: min(520px, calc(100vw - 32px)); padding: 34px 30px 28px; text-align: center; background: rgba(30, 18, 50, .85); }
 .estrellas { font-size: 34px; letter-spacing: 6px; color: var(--oro); text-shadow: 0 0 18px rgba(255, 209, 102, .6); }
